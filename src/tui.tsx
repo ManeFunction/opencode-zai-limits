@@ -51,10 +51,11 @@ import {
   getCredentials,
   getEndpoints,
   parseQuota,
+  parseReport,
   queryEndpoint,
   timeUntil,
 } from '../dist/tui-support.js'
-import type { Quota, QuotaWindow } from '../dist/tui-support.js'
+import type { Block, Quota, QuotaWindow } from '../dist/tui-support.js'
 
 // ============================================================================
 // HOST API SHAPES
@@ -95,19 +96,6 @@ interface ScrollBox {
 /** What the footer shows: a quota snapshot, or a rejected key. */
 type MeterState = { authFailed: false; quota: Quota } | { authFailed: true }
 
-interface TableColumn {
-  title: string
-  right: boolean
-  cells: string[]
-}
-
-type Block =
-  | { type: 'blank' }
-  | { type: 'heading'; level: number; text: string }
-  | { type: 'bullet'; text: string }
-  | { type: 'paragraph'; text: string }
-  | { type: 'table'; columns: TableColumn[] }
-
 const REFRESH_MS = 2 * 60 * 1000
 
 const GREEN = '#22c55e'
@@ -144,54 +132,6 @@ function themeColor(context: TuiContext, pick: (theme: Theme) => string | undefi
   } catch {
     return fallback
   }
-}
-
-// Splits the small Markdown subset the report uses into blocks:
-// headings, tables, bullets, paragraphs and blank lines.
-function parseReport(markdown: string | null): Block[] {
-  const lines = String(markdown ?? '').split('\n')
-  const blocks: Block[] = []
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i]
-    if (line.trim().startsWith('|')) {
-      const rows: string[][] = []
-      while (i < lines.length && lines[i].trim().startsWith('|')) {
-        rows.push(
-          lines[i]
-            .trim()
-            .replace(/^\|/, '')
-            .replace(/\|$/, '')
-            .split('|')
-            .map((cell) => cell.trim()),
-        )
-        i++
-      }
-      i--
-      const [header = [], separator = [], ...body] = rows
-      const isSeparator = separator.every((cell) => /^:?-+:?$/.test(cell))
-      const dataRows = isSeparator ? body : rows.slice(1)
-      blocks.push({
-        type: 'table',
-        columns: header.map((title, c) => ({
-          title,
-          right: isSeparator && /-:$/.test(separator[c] ?? ''),
-          cells: dataRows.map((row) => row[c] ?? ''),
-        })),
-      })
-      continue
-    }
-    const heading = /^(#{1,6})\s+(.*)$/.exec(line)
-    if (heading) {
-      blocks.push({ type: 'heading', level: heading[1].length, text: heading[2] })
-    } else if (/^\s*-\s+/.test(line)) {
-      blocks.push({ type: 'bullet', text: line.replace(/^\s*-\s+/, '') })
-    } else if (line.trim() === '') {
-      blocks.push({ type: 'blank' })
-    } else {
-      blocks.push({ type: 'paragraph', text: line })
-    }
-  }
-  return blocks
 }
 
 // Inline Markdown: **bold** becomes <b>, `code` loses its backticks.

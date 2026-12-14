@@ -11,5 +11,7 @@ export { detectPlatform } from './api/platforms.js';
 export { getEndpoints } from './api/endpoints.js';
 export { queryEndpoint } from './api/client.js';
 export { parseQuota } from './quota.js';
+export { parseReport } from './report/markdown.js';
+export type { Block, TableColumn } from './report/markdown.js';
 export type { Quota, QuotaWindow } from './quota.js';
 export { formatDuration, timeUntil } from './utils/duration.js';

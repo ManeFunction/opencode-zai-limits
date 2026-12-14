@@ -18,6 +18,9 @@ const REQUEST_TIMEOUT_MS = 10000;
 const MAX_PARSE_ERROR_BODY_LENGTH = 200;
 
 const AUTH_401_DEFAULT_BODY = 'Unauthorized';
+/** How the monitor API rejects a key inside an HTTP 200 envelope: code 1000, `msg` "身份验证失败" (authentication failed). */
+const ENVELOPE_AUTH_FAILED = 1000;
+const ENVELOPE_AUTH_FAILED_MSG = /身份验证失败/;
 const AUTH_403_DEFAULT_BODY = 'Forbidden';
 const API_429_DEFAULT_BODY = 'Too Many Requests';
 const API_5XX_DEFAULT_BODIES = [
@@ -119,7 +122,9 @@ function formatAuthError(statusCode: number, responseBody: string, authToken: st
   const sanitizedBody = sanitizeToken(responseBody, authToken);
   let message = '';
 
-  if (statusCode === 401) {
+  // 401 over HTTP; 1000 in an envelope. The API answers in Chinese whatever
+  // `Accept-Language` says, so the known rejection is not repeated as a detail.
+  if (statusCode === 401 || statusCode === ENVELOPE_AUTH_FAILED) {
     message = formatErrorWithDetails(
       'Authentication Failed',
       'Authentication failed. Please check your credentials.',
@@ -284,9 +289,13 @@ function makeRequest(options: RequestOptions): Promise<ApiResponse> {
         if (json.success === false) {
           const code = typeof json.code === 'number' ? json.code : 0;
           const msg = typeof json.msg === 'string' ? json.msg : '';
+          // A key the API does not accept: code 1000 with "身份验证失败". It is an
+          // authentication failure, whatever the status suggests, so it must not
+          // read as a server error that goes away by itself.
+          const rejectedKey = code === ENVELOPE_AUTH_FAILED && ENVELOPE_AUTH_FAILED_MSG.test(msg);
           reject(
-            code === 401 || code === 403
-              ? formatAuthError(code, msg, options.authToken)
+            code === 401 || code === 403 || rejectedKey
+              ? formatAuthError(code, rejectedKey ? '' : msg, options.authToken)
               : formatApiError(code, msg, options.authToken)
           );
           return;

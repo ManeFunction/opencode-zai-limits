@@ -117,6 +117,11 @@ async function queryAllUsage(credentials: Credentials, detailed: boolean): Promi
   };
 }
 
+/** The name of a key above its part of a multi-key report. */
+function keyHeading(credentials: Credentials): string {
+  return `#### 🔑 ${credentials.label} (${credentials.source})`;
+}
+
 function toSection(result: PromiseSettledResult<ApiResponse>): UsageSection {
   if (result.status === 'rejected') {
     return { failed: summarizeError(result.reason) };
@@ -139,10 +144,11 @@ export async function executeGlmQuota(input?: { detailed?: boolean }): Promise<s
     }
     const usage = await Promise.all(credentials.map((key) => queryAllUsage(key, detailed)));
     // One key: its report. Several: a summary row per key on top, then every
-    // key's part, so a rejected or expired key never hides the others.
+    // key's part under its name, so a rejected or expired key never hides
+    // the others, and an error alone still says which key it belongs to.
     return usage.length === 1
       ? usage[0].report
-      : [formatKeySummary(usage), ...usage.map((key) => key.report)].join('\n\n');
+      : [formatKeySummary(usage), ...usage.map((key) => `${keyHeading(key.credentials)}\n\n${key.report}`)].join('\n\n');
   } catch (error) {
     return toMarkdownError(error);
   }
