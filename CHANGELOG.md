@@ -15,9 +15,16 @@ for commit messages.
   With a single key the report is unchanged, and the footer meter still follows the key OpenCode is using.
 - **Desktop part** (`src/gui.tsx`, the `./gui-experimental` export): in OpenCode Desktop, a credit meter in the strip at
   the bottom of every window and `/zai-limits` in the composer's `/` menu and in the command palette, opening the report in
-  a dialog. The window gets the report from the plugin's `main`, which runs the same `executeGlmQuota` as the tool, over an
+  a dialog drawn like the terminal one, with real tables: both read the Markdown with one parser, `src/report/markdown.ts`.
+  The window gets the report from the plugin's `main`, which runs the same `executeGlmQuota` as the tool, over an
   Ipc. Built with Vite into one CommonJS file; `vite`, `vite-plugin-solid`, `solid-js` and `@opencode/plugin` are
   development dependencies for that, and the published package ships only `dist/`.
+
+### Fixed
+- A key the API rejects inside an HTTP 200 envelope (`code: 1000`, `msg: "身份验证失败。"`, authentication failed) is reported as
+  `Authentication Failed` with the `/connect` steps. It used to read as `Server Error` with "Try again later", and the
+  Chinese message was printed as it was.
+- Every part of a report with several keys is headed by the name of its key, so that an error says which key it belongs to.
 
 ## [1.0.1] - 2026-11-18
 

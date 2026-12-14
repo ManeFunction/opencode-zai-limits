@@ -31,7 +31,8 @@ command talk to a plain monitoring endpoint, so they never burn the credits they
   MCP tool breakdown, 24h model usage per model and tool calls. It is a TUI command (also in the command palette as
   *GLM credit limits*), so it runs instantly and never starts an agent.
 - **Desktop (OpenCode Desktop)**: the same meter in the strip at the bottom of every window, and `/zai-limits`
-  in the composer's `/` menu and in the command palette, opening the report in a dialog. OpenCode Desktop does
+  in the composer's `/` menu and in the command palette, opening the report in a dialog drawn like the terminal
+  one, with real tables. OpenCode Desktop does
   not load the terminal part, so this is a part of its own (`./gui-experimental`).
 - **Credit-native**: speaks the CREDIT_LIMIT format (5h and weekly windows), not the legacy token quotas; no fake
   fallback numbers.
@@ -43,7 +44,8 @@ command talk to a plain monitoring endpoint, so they never burn the credits they
   both the Global (`api.z.ai`) and China (`open.bigmodel.cn`) platforms.
 - **Several keys**: when more than one Z.AI/Zhipu key is stored (a work and a personal plan, an old key next to the
   current one), `/zai-limits` and the `opencode-zai-limits` tool report every key: a summary table on top, then one
-  report per key. A key the API rejects gets its error in its own part and does not hide the others. With a single key
+  report per key, each under the key's name. A key the API rejects gets its error in its own part, as
+  `Authentication Failed`, and does not hide the others. With a single key
   the report is unchanged, and the meter always follows the key OpenCode is using.
 - **Coded conservatively**: the plugin calls the same three fixed monitor endpoints with the same auth header as
   Z.ai's own tooling; API failures (a bad key, rate limits, timeouts) are shown as such, with the key scrubbed from
@@ -126,6 +128,22 @@ OpenCode Desktop), and one plugin entry loads all of them.
 |----|--------|--------:|------------:|
 | • Work | OK | 38.0% | 7.0% |
 | • Old | Authentication Failed (401) | — | — |
+
+#### 🔑 Work (opencode.db)
+
+… the full report of the key, as above …
+
+#### 🔑 Old (opencode.db)
+
+### ⚠️ Authentication Failed
+
+- **Status**: 1000
+
+Authentication failed. Please check your credentials.
+
+**How to fix:**
+1. Run `/connect` to re-authenticate.
+2. Check if your subscription has expired.
 ```
 
 - The `opencode-zai-limits` tool is also exposed to agents and Code Mode, so a running agent can check the quota
