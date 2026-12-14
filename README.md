@@ -44,9 +44,9 @@ command talk to a plain monitoring endpoint, so they never burn the credits they
   both the Global (`api.z.ai`) and China (`open.bigmodel.cn`) platforms.
 - **Several keys**: when more than one Z.AI/Zhipu key is stored (a work and a personal plan, an old key next to the
   current one), `/zai-limits` and the `opencode-zai-limits` tool report every key: a summary table on top, then one
-  report per key, each under the key's name. A key the API rejects gets its error in its own part, as
-  `Authentication Failed`, and does not hide the others. With a single key
-  the report is unchanged, and the meter always follows the key OpenCode is using.
+  report per key, each under the key's name. A key the API does not accept (it answers `Authentication Failed`
+  for an invalid one) is left out and named in one note. With a single key the report is unchanged, and the meter
+  always follows the key OpenCode is using.
 - **Coded conservatively**: the plugin calls the same three fixed monitor endpoints with the same auth header as
   Z.ai's own tooling; API failures (a bad key, rate limits, timeouts) are shown as such, with the key scrubbed from
   the message.
@@ -119,7 +119,8 @@ OpenCode Desktop), and one plugin entry loads all of them.
 | • MCP (1 Month) | **40 / 1,000** | 4.0% | — |
 ```
 
-  With several keys stored, the report starts with one row per key and then shows that report for each of them:
+  With several keys stored, the report starts with one row per key the API accepts, shows that report for each of
+  them, and names the others in a note:
 
 ```
 ### 📊 Z.ai GLM Coding Plan — 2 API keys
@@ -127,23 +128,19 @@ OpenCode Desktop), and one plugin entry loads all of them.
 | Key | Status | 5h Used | Weekly Used |
 |----|--------|--------:|------------:|
 | • Work | OK | 38.0% | 7.0% |
-| • Old | Authentication Failed (401) | — | — |
+| • Home | OK | 52.1% | 30.4% |
 
 #### 🔑 Work (opencode.db)
 
 … the full report of the key, as above …
 
-#### 🔑 Old (opencode.db)
+#### 🔑 Home (opencode.db)
 
-### ⚠️ Authentication Failed
+… the same report for the other key …
 
-- **Status**: 1000
+##### ⚠️ Keys not accepted by the API
 
-Authentication failed. Please check your credentials.
-
-**How to fix:**
-1. Run `/connect` to re-authenticate.
-2. Check if your subscription has expired.
+- **Old** (opencode.db): Authentication Failed (1000). Run `/connect` again, or remove the key.
 ```
 
 - The `opencode-zai-limits` tool is also exposed to agents and Code Mode, so a running agent can check the quota

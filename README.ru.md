@@ -51,8 +51,8 @@ opencode plugin add opencode-zai-limits
 - **Несколько ключей**: если в OpenCode сохранено больше одного ключа Z.AI/Zhipu (рабочий и личный тариф,
   старый ключ рядом с текущим), `/zai-limits` и инструмент `opencode-zai-limits` показывают отчёт по каждому
   ключу: сверху сводная таблица, затем по отчёту на ключ, каждый под именем своего ключа. Ключ, который API
-  отклоняет, получает свою ошибку в собственной части, как `Authentication Failed`, и не скрывает остальные.
-  С одним ключом отчёт не меняется, а счётчик всегда следует
+  отклоняет (недействительному он отвечает `Authentication Failed`), в таблицу не попадает и называется одной
+  строкой в примечании. С одним ключом отчёт не меняется, а счётчик всегда следует
   за ключом, которым пользуется OpenCode.
 
 ## Установка
@@ -123,8 +123,8 @@ Desktop), и одна точка входа плагина загружает и
 | • MCP (1 Month) | **40 / 1,000** | 4.0% | — |
 ```
 
-  Если сохранено несколько ключей, отчёт начинается со строки на каждый ключ, а затем показывает тот же отчёт
-  по каждому из них:
+  Если сохранено несколько ключей, отчёт начинается со строки на каждый ключ, который API принимает, затем
+  показывает тот же отчёт по каждому из них, а остальные называет в примечании:
 
 ```
 ### 📊 Z.ai GLM Coding Plan — 2 API keys
@@ -132,23 +132,19 @@ Desktop), и одна точка входа плагина загружает и
 | Key | Status | 5h Used | Weekly Used |
 |----|--------|--------:|------------:|
 | • Work | OK | 38.0% | 7.0% |
-| • Old | Authentication Failed (401) | — | — |
+| • Home | OK | 52.1% | 30.4% |
 
 #### 🔑 Work (opencode.db)
 
 … the full report of the key, as above …
 
-#### 🔑 Old (opencode.db)
+#### 🔑 Home (opencode.db)
 
-### ⚠️ Authentication Failed
+… the same report for the other key …
 
-- **Status**: 1000
+##### ⚠️ Keys not accepted by the API
 
-Authentication failed. Please check your credentials.
-
-**How to fix:**
-1. Run `/connect` to re-authenticate.
-2. Check if your subscription has expired.
+- **Old** (opencode.db): Authentication Failed (1000). Run `/connect` again, or remove the key.
 ```
 
 - Инструмент `opencode-zai-limits` также доступен агентам и Code Mode, чтобы работающий агент мог проверять квоту сам.

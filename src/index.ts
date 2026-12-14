@@ -29,7 +29,7 @@ import { getTimeWindow, getTimeWindowQueryParams } from './utils/time-window.js'
 import { createMarkdownError, GlmReportError, summarizeError } from './utils/error-formatter.js';
 import { parseQuota } from './quota.js';
 import type { Quota } from './quota.js';
-import { formatKeySummary, formatReport } from './report/format.js';
+import { formatKeySummary, formatRejectedKeys, formatReport } from './report/format.js';
 import type { KeySummary, UsageSection } from './report/format.js';
 import type { Credentials } from './utils/credentials.js';
 import { listCredentials } from './utils/credentials.js';
@@ -143,12 +143,23 @@ export async function executeGlmQuota(input?: { detailed?: boolean }): Promise<s
       return createCredentialError();
     }
     const usage = await Promise.all(credentials.map((key) => queryAllUsage(key, detailed)));
-    // One key: its report. Several: a summary row per key on top, then every
-    // key's part under its name, so a rejected or expired key never hides
-    // the others, and an error alone still says which key it belongs to.
-    return usage.length === 1
-      ? usage[0].report
-      : [formatKeySummary(usage), ...usage.map((key) => `${keyHeading(key.credentials)}\n\n${key.report}`)].join('\n\n');
+    // One key: its report. Several: the report is about the keys the API
+    // accepts, a summary row and a part per key; the others are named in
+    // one note, so that a rejected or expired key neither hides the others
+    // nor takes room. When the API accepts none of them, the errors are
+    // the report: one part per key, each under its name.
+    const accepted = usage.filter((key) => key.quota !== null);
+    const rejected = usage.filter((key) => key.quota === null);
+    const note = rejected.length > 0 ? [formatRejectedKeys(rejected)] : [];
+    if (usage.length === 1) return usage[0].report;
+    if (accepted.length === 1) return [accepted[0].report, ...note].join('\n\n');
+    const listed = accepted.length > 0 ? accepted : usage;
+    // The note names the keys the report is not about; with no accepted key the error parts already do.
+    return [
+      formatKeySummary(listed),
+      ...listed.map((key) => `${keyHeading(key.credentials)}\n\n${key.report}`),
+      ...(accepted.length > 0 ? note : [])
+    ].join('\n\n');
   } catch (error) {
     return toMarkdownError(error);
   }

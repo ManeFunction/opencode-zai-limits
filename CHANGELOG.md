@@ -12,7 +12,8 @@ for commit messages.
 - Several keys: when more than one Z.AI/Zhipu key is stored (`opencode.db`, `auth.json` or the environment), `/zai-limits`
   and the `opencode-zai-limits` tool report every key: a summary table (status, 5h and weekly usage) on top, then
   the full report for each key. A key the API rejects shows its error in its own part instead of hiding the other keys.
-  With a single key the report is unchanged, and the footer meter still follows the key OpenCode is using.
+  Keys the API does not accept are left out of the summary and named in one note. With a single key the report is
+  unchanged, and the footer meter still follows the key OpenCode is using.
 - **Desktop part** (`src/gui.tsx`, the `./gui-experimental` export): in OpenCode Desktop, a credit meter in the strip at
   the bottom of every window and `/zai-limits` in the composer's `/` menu and in the command palette, opening the report in
   a dialog drawn like the terminal one, with real tables: both read the Markdown with one parser, `src/report/markdown.ts`.
@@ -24,7 +25,8 @@ for commit messages.
 - A key the API rejects inside an HTTP 200 envelope (`code: 1000`, `msg: "身份验证失败。"`, authentication failed) is reported as
   `Authentication Failed` with the `/connect` steps. It used to read as `Server Error` with "Try again later", and the
   Chinese message was printed as it was.
-- Every part of a report with several keys is headed by the name of its key, so that an error says which key it belongs to.
+- Every part of a report with several keys is headed by the name of its key. Keys the API does not accept are left out of the
+  report and named in one note, so that it is about the keys that work.
 
 ## [1.0.1] - 2026-11-18
 

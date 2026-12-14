@@ -24,7 +24,7 @@ export type UsageSection = { data: Record<string, unknown> | null } | { failed: 
 
 export type ReportCredentials = Pick<Credentials, 'platform' | 'label' | 'source'>;
 
-/** One key's row in the summary table of a multi-key report. */
+/** One key's row in the summary table of a multi-key report, or one line of the note about the others. */
 export interface KeySummary {
   credentials: ReportCredentials;
   /** Parsed quota, or null when the quota request failed. */
@@ -209,6 +209,22 @@ export function formatKeySummary(keys: KeySummary[]): string {
     ['----', '------', '--------:', '------------:'],
     rows
   )}`;
+}
+
+/**
+ * The keys the API did not accept, in one short block: the report is
+ * about the keys that work, and these only need to be named.
+ */
+export function formatRejectedKeys(keys: KeySummary[]): string {
+  const lines = keys.map(({ credentials, error }) => {
+    const reason = error ?? 'Unavailable';
+    // Only a rejected key is fixed in OpenCode; a rate limit or a timeout is not.
+    const advice = reason.startsWith('Authentication Failed')
+      ? ' Run `/connect` again, or remove the key.'
+      : ' It is left out of this report.';
+    return `- **${credentials.label}** (${credentials.source}): ${reason}.${advice}`;
+  });
+  return ['##### ⚠️ Keys not accepted by the API', '', ...lines].join('\n');
 }
 
 /**
