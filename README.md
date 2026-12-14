@@ -1,5 +1,7 @@
 # opencode-zai-limits
 
+**English** | [Русский](README.ru.md)
+
 ```
 opencode plugin add opencode-zai-limits
 ```
