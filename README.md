@@ -30,6 +30,9 @@ command talk to a plain monitoring endpoint, so they never burn the credits they
 - **`/zai-limits` command**: the full report in a dialog: credits used, usage and reset time per window, the
   MCP tool breakdown, 24h model usage per model and tool calls. It is a TUI command (also in the command palette as
   *GLM credit limits*), so it runs instantly and never starts an agent.
+- **Desktop (OpenCode Desktop)**: the same meter in the strip at the bottom of every window, and `/zai-limits`
+  in the composer's `/` menu and in the command palette, opening the report in a dialog. OpenCode Desktop does
+  not load the terminal part, so this is a part of its own (`./gui-experimental`).
 - **Credit-native**: speaks the CREDIT_LIMIT format (5h and weekly windows), not the legacy token quotas; no fake
   fallback numbers.
 - **Zero dependencies**: nothing is installed at runtime. The server part is plain TypeScript; the TUI part is
@@ -86,9 +89,10 @@ Use one of the two, not both, or you get two meters.
 - Coming from `opencode-glm-quota`? Remove it (its npm entry or its plugins folder). Keeping both would give you two
   footer meters and two quota tools side by side.
 
-There are no command or agent files to copy: the plugin has two parts, the server part (the `opencode-zai-limits`
-tool for agents) and the TUI part (`dist/tui.js`, built from `src/tui.tsx`: the footer meter and the `/zai-limits`
-command), and one plugin entry loads both.
+There are no command or agent files to copy: the plugin has three parts, the server part (the `opencode-zai-limits`
+tool for agents), the TUI part (`dist/tui.js`, built from `src/tui.tsx`: the footer meter and the `/zai-limits`
+command) and the desktop part (`dist/gui-experimental.cjs`, built from `src/gui.tsx`: the meter and the command in
+OpenCode Desktop), and one plugin entry loads all of them.
 
 ## Usage
 
@@ -163,18 +167,31 @@ plugin types yet; it is taken from OpenCode 2.3's own built-in plugins, so a fut
 `Plugin.define()` in `@opencode/plugin` is an identity function (it returns its argument), so the plugin ships
 without the SDK and its ~180 MB dependency tree.
 
+The desktop part (`src/gui.tsx`) is the `./gui-experimental` export of the package. OpenCode Desktop loads it in
+every window and in its main process. A window can neither read the credential store nor open a connection, so
+the plugin's code in the main process reads the keys and calls the monitoring API with the same `executeGlmQuota`
+as the tool, and the window asks it for the report over an Ipc. The meter is read from the quota table of the
+first key in that report. The bundle is built with Vite and the preset from `@opencode/plugin/gui/vite` into one
+CommonJS file; the app supplies `solid-js`, `effect` and `@opencode/plugin/gui` at runtime. The API is experimental
+and may change between releases.
+
 ## Development
 
 ```bash
 npm install --ignore-scripts
-npm run build        # dist/ (server part + dist/tui.js compiled from src/tui.tsx)
+npm run build        # dist/ (server part, dist/tui.js from src/tui.tsx, dist/gui-experimental.cjs from src/gui.tsx)
 npm run typecheck    # type-check without writing dist/ (tui.tsx needs the dist/ declarations of a build)
 npm run check        # build + typecheck + static check of dist/tui.js (scripts/check-tui.mjs)
 npm run clean
 ```
 
 There is no test suite yet; `npm run check` is the check. A local plugin folder needs `npm run build` first:
-`./tui` points at `dist/tui.js`.
+`./tui` points at `dist/tui.js` and `./gui-experimental` at `dist/gui-experimental.cjs`.
+
+The desktop part is why `vite`, `vite-plugin-solid`, `solid-js` and `@opencode/plugin` are development
+dependencies: the bundle needs the preset and the types, the app supplies the modules at runtime, and the
+published package ships only `dist/`. Their trees bring advisories into the development install (16 on
+2026-12-14); none of it is published.
 
 | Path | What it is |
 |---|---|
@@ -183,11 +200,14 @@ There is no test suite yet; `npm run check` is the check. A local plugin folder 
 | `src/report/` | the Markdown report, a pure function of already-fetched data |
 | `src/tui.tsx` | TUI part: the footer meter and the `/zai-limits` dialog (Solid JSX, compiled to `dist/tui.js`) |
 | `src/tui-support.ts` | the one module `tui.tsx` imports from `dist/` |
+| `src/gui.tsx` | desktop part: the meter and the `/zai-limits` dialog in OpenCode Desktop (Solid JSX, bundled to `dist/gui-experimental.cjs`) |
+| `vite.config.ts` | the Vite preset from `@opencode/plugin/gui/vite`, which builds that bundle |
 | `scripts/build-tui.mjs` | compiles `src/tui.tsx` to `dist/tui.js` with Babel (`babel-preset-solid`) |
 | `scripts/check-tui.mjs` | static check of `dist/tui.js`: imports resolve, only host modules and helpers |
 | `src/api/` | HTTPS client, endpoints, platform detection |
 | `src/utils/` | credentials, auth paths, durations, formatting, time windows |
 | `types/`, `tsconfig.tui.json` | type-checking setup for `tui.tsx` (no runtime role) |
+| `tsconfig.gui.json` | type-checking setup for `gui.tsx`, against the real packages (no runtime role) |
 
 Releases are cut from a `vX.Y.Z` tag: the release workflow checks that the tag matches `package.json`, builds and
 type-checks, smoke-tests the packed tarball, publishes it to npm with trusted publishing (with a provenance statement,

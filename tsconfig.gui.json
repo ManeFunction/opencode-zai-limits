@@ -1,0 +1,18 @@
+{
+  // Type-checks the desktop part (src/gui.tsx) without emitting anything: it is
+  // bundled by `vite build` (npm run build). The real packages are installed as
+  // development dependencies for their types; the app provides them at runtime.
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "lib": ["ES2022", "DOM"],
+    "jsx": "preserve",
+    "jsxImportSource": "solid-js",
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "forceConsistentCasingInFileNames": true
+  },
+  "include": ["src/gui.tsx", "vite.config.ts"]
+}

@@ -13,6 +13,11 @@ for commit messages.
   and the `opencode-zai-limits` tool report every key: a summary table (status, 5h and weekly usage) on top, then
   the full report for each key. A key the API rejects shows its error in its own part instead of hiding the other keys.
   With a single key the report is unchanged, and the footer meter still follows the key OpenCode is using.
+- **Desktop part** (`src/gui.tsx`, the `./gui-experimental` export): in OpenCode Desktop, a credit meter in the strip at
+  the bottom of every window and `/zai-limits` in the composer's `/` menu and in the command palette, opening the report in
+  a dialog. The window gets the report from the plugin's `main`, which runs the same `executeGlmQuota` as the tool, over an
+  Ipc. Built with Vite into one CommonJS file; `vite`, `vite-plugin-solid`, `solid-js` and `@opencode/plugin` are
+  development dependencies for that, and the published package ships only `dist/`.
 
 ## [1.0.1] - 2026-11-18
 
