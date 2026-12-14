@@ -36,6 +36,10 @@ command talk to a plain monitoring endpoint, so they never burn the credits they
 - **Reads your existing login**: takes the API key from OpenCode v2's credential store (`opencode.db`, opened
   read-only with Bun's built-in SQLite inside OpenCode), with `auth.json` and `ZAI_API_KEY` / `ZHIPU_API_KEY` as fallbacks. Works with
   both the Global (`api.z.ai`) and China (`open.bigmodel.cn`) platforms.
+- **Several keys**: when more than one Z.AI/Zhipu key is stored (a work and a personal plan, an old key next to the
+  current one), `/zai-limits` and the `opencode-zai-limits` tool report every key: a summary table on top, then one
+  report per key. A key the API rejects gets its error in its own part and does not hide the others. With a single key
+  the report is unchanged, and the meter always follows the key OpenCode is using.
 - **Coded conservatively**: the plugin calls the same three fixed monitor endpoints with the same auth header as
   Z.ai's own tooling; API failures (a bad key, rate limits, timeouts) are shown as such, with the key scrubbed from
   the message.
@@ -107,6 +111,17 @@ command), and one plugin entry loads both.
 | • MCP (1 Month) | **40 / 1,000** | 4.0% | — |
 ```
 
+  With several keys stored, the report starts with one row per key and then shows that report for each of them:
+
+```
+### 📊 Z.ai GLM Coding Plan — 2 API keys
+
+| Key | Status | 5h Used | Weekly Used |
+|----|--------|--------:|------------:|
+| • Work | OK | 38.0% | 7.0% |
+| • Old | Authentication Failed (401) | — | — |
+```
+
 - The `opencode-zai-limits` tool is also exposed to agents and Code Mode, so a running agent can check the quota
   itself. That is the only path where a model is involved: the HTTP request is still free, but the report lands in
   the agent's context like any tool result, so it counts toward that agent's tokens.
@@ -116,17 +131,18 @@ command), and one plugin entry loads both.
 - The 5-hour window on the Coding Plan is *rolling*: credits come back 5 hours after each consumption, so right after
   the nominal reset the meter may still show 1% until the last old usage ages out.
 - The meter polls a monitoring endpoint every 2 minutes per OpenCode TUI process, and `/zai-limits` makes three
-  requests when you open or refresh it. All of them are plain GETs, so neither consumes credits or tokens.
+  requests per stored key when you open or refresh it. All of them are plain GETs, so neither consumes credits or tokens.
 - The monitor endpoints are not documented by Z.ai. They are the same ones the official console and plugins use, but
   they may change without notice.
 
 ## How it works
 
-The server part registers the `opencode-zai-limits` tool for agents. Its credential module finds your GLM Coding Plan
-key (the `zai` / `zhipu` entries only; it never touches credentials of other providers) in OpenCode's SQLite store,
+The server part registers the `opencode-zai-limits` tool for agents. Its credential module lists your GLM Coding Plan
+keys (the `zai` / `zhipu` entries only; it never touches credentials of other providers) in OpenCode's SQLite store,
 opened read-only with `bun:sqlite`, the SQLite driver built into the Bun runtime OpenCode runs plugins in. If the code
 ever runs outside Bun, it falls back to the `sqlite3` CLI (3.33+, `--readonly`, 5-second timeout), then to the v1
-`auth.json` and environment variables. Requests go to `https://api.z.ai` or `https://open.bigmodel.cn` over HTTPS with the key in the
+`auth.json` and environment variables. Every distinct key found goes into the report (with a summary table when there
+are several); the meter reads the first one, the key OpenCode is using. Requests go to `https://api.z.ai` or `https://open.bigmodel.cn` over HTTPS with the key in the
 `Authorization` header. The quota response is parsed once into a typed snapshot (`src/quota.ts`) that both the report
 and the meter read. When a request fails, the report shows the error (the key scrubbed from it) instead of empty
 tables.

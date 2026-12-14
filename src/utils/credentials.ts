@@ -1,6 +1,6 @@
 /**
  * Credential discovery module
- * Finds the Z.ai / Zhipu API key for the GLM Coding Plan.
+ * Finds the Z.ai / Zhipu API keys for the GLM Coding Plan.
  *
  * Priority order (first match wins):
  *   1. OpenCode v2 credential store (SQLite `opencode.db`, opened read-only
@@ -8,6 +8,9 @@
  *      no dependencies either way).
  *   2. OpenCode v1 `auth.json` (XDG path; legacy LOCALAPPDATA on Windows).
  *   3. Environment variables (development/testing).
+ *
+ * `listCredentials()` returns every distinct key from all three sources in
+ * that order; `getCredentials()` is the first of them.
  */
 
 import { execFile } from 'node:child_process';
@@ -149,19 +152,20 @@ function querySqliteCli(dbPath: string, sql: string): Promise<CredentialRow[]> {
  * live in the `credential` table where `value` is JSON (for example
  * {"type":"key","key":"…"}) and `integration_id` is the provider id.
  * Rows are ordered active-first, then most recently updated, so the current
- * key wins over stale or inactive copies.
- * @returns Credentials or null if not found / db unreadable
+ * key comes before stale or inactive copies.
+ * @returns One entry per usable row, or [] if not found / db unreadable
  */
-export async function getCredentialsFromOpenCodeDb(): Promise<Credentials | null> {
+export async function getCredentialsFromOpenCodeDb(): Promise<Credentials[]> {
   const dbPath = path.join(opencodeDataDir(), 'opencode', 'opencode.db');
   if (!fs.existsSync(dbPath)) {
-    return null;
+    return [];
   }
 
   const idList = CANDIDATE_PROVIDER_IDS.map((id) => `'${id.replace(/'/g, "''")}'`).join(',');
   const sql = `SELECT integration_id, label, value FROM credential WHERE integration_id IN (${idList}) ORDER BY active DESC, time_updated DESC`;
   const rows = await querySqlite(dbPath, sql);
 
+  const keys: Credentials[] = [];
   for (const row of rows) {
     try {
       if (typeof row.value !== 'string') continue;
@@ -170,28 +174,29 @@ export async function getCredentialsFromOpenCodeDb(): Promise<Credentials | null
       if (token) {
         const platform = detectPlatform(providerId);
         if (platform) {
-          return {
+          keys.push({
             token,
             platform,
             source: 'opencode.db',
             label: typeof row.label === 'string' && row.label ? row.label : providerId
-          };
+          });
         }
       }
     } catch {
       // Skip malformed rows and keep probing
     }
   }
-  return null;
+  return keys;
 }
 
 /**
  * Read credentials from the OpenCode v1 auth.json.
  * Probes EVERY candidate path so a stale or partial file at one location
  * does not mask valid credentials at another.
- * @returns Credentials or null if not found
+ * @returns One entry per provider found, or [] if not found
  */
-export function getCredentialsFromAuthJson(): Credentials | null {
+export function getCredentialsFromAuthJson(): Credentials[] {
+  const keys: Credentials[] = [];
   for (const authPath of getAuthFilePathCandidates()) {
     if (!fs.existsSync(authPath)) continue;
     try {
@@ -204,7 +209,7 @@ export function getCredentialsFromAuthJson(): Credentials | null {
           const token = extractKeyFromEntry(entry);
           const platform = detectPlatform(providerId);
           if (token && platform) {
-            return { token, platform, source: 'auth.json', label: providerId };
+            keys.push({ token, platform, source: 'auth.json', label: providerId });
           }
         }
       }
@@ -212,29 +217,45 @@ export function getCredentialsFromAuthJson(): Credentials | null {
       // Silent fail, try next candidate / fallback method
     }
   }
-  return null;
+  return keys;
 }
 
 /**
  * Read credentials from environment variables (development/testing).
- * @returns Credentials or null if not found
+ * @returns One entry per variable set, or [] if not found
  */
-export function getCredentialsFromEnv(): Credentials | null {
+export function getCredentialsFromEnv(): Credentials[] {
+  const keys: Credentials[] = [];
   const zai = process.env.ZAI_API_KEY;
   if (zai) {
-    return { token: zai, platform: 'ZAI', source: 'environment', label: 'env:ZAI_API_KEY' };
+    keys.push({ token: zai, platform: 'ZAI', source: 'environment', label: 'env:ZAI_API_KEY' });
   }
   const zhipu = process.env.ZHIPU_API_KEY || process.env.ZHIPUAI_API_KEY;
   if (zhipu) {
-    return { token: zhipu, platform: 'ZHIPU', source: 'environment', label: 'env:ZHIPU_API_KEY' };
+    keys.push({ token: zhipu, platform: 'ZHIPU', source: 'environment', label: 'env:ZHIPU_API_KEY' });
   }
-  return null;
+  return keys;
 }
 
 /**
- * Get credentials: opencode.db → auth.json → environment.
+ * List credentials: opencode.db → auth.json → environment.
+ * Every distinct key is listed once, by the source that has it first; the
+ * first entry is the key OpenCode is using.
+ * @returns Credentials, or [] if not found anywhere
+ */
+export async function listCredentials(): Promise<Credentials[]> {
+  const keys = [
+    ...(await getCredentialsFromOpenCodeDb()),
+    ...getCredentialsFromAuthJson(),
+    ...getCredentialsFromEnv()
+  ];
+  return keys.filter((key, index) => keys.findIndex((other) => other.token === key.token) === index);
+}
+
+/**
+ * Get the key OpenCode is using: the first of {@link listCredentials}.
  * @returns Credentials or null if not found anywhere
  */
 export async function getCredentials(): Promise<Credentials | null> {
-  return (await getCredentialsFromOpenCodeDb()) || getCredentialsFromAuthJson() || getCredentialsFromEnv();
+  return (await listCredentials())[0] ?? null;
 }

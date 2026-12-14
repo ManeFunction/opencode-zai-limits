@@ -24,6 +24,15 @@ export type UsageSection = { data: Record<string, unknown> | null } | { failed: 
 
 export type ReportCredentials = Pick<Credentials, 'platform' | 'label' | 'source'>;
 
+/** One key's row in the summary table of a multi-key report. */
+export interface KeySummary {
+  credentials: ReportCredentials;
+  /** Parsed quota, or null when the quota request failed. */
+  quota: Quota | null;
+  /** Title of the failed quota request, when `quota` is null. */
+  error: string | null;
+}
+
 export interface ReportInput {
   credentials: ReportCredentials;
   /** The 24h window the usage endpoints were queried for. */
@@ -93,6 +102,10 @@ function formatUsed(window: QuotaWindow | null): string {
   return `**${formatNumber(window.used)} / ${formatNumber(window.total)}**`;
 }
 
+function formatUsedPercent(window: QuotaWindow | null): string {
+  return window?.percentage == null ? '—' : `${window.percentage.toFixed(1)}%`;
+}
+
 function formatQuotaUsageTable(quota: Quota, now: number): string {
   const windows: [string, QuotaWindow | null, boolean][] = [
     [`${ROW_BULLET} 5h Credits`, quota.fiveHour, true],
@@ -105,7 +118,7 @@ function formatQuotaUsageTable(quota: Quota, now: number): string {
     .map(([label, window, resets]) => [
       label,
       formatUsed(window),
-      window.percentage === null ? '—' : `${window.percentage.toFixed(1)}%`,
+      formatUsedPercent(window),
       resets ? formatResetCell(window.resetsAt, now) : '—'
     ]);
   return formatMarkdownTable(
@@ -176,6 +189,26 @@ function formatToolUsageTable(toolData: Record<string, unknown> | null): string 
 
 function formatSection(section: UsageSection, render: (data: Record<string, unknown> | null) => string): string {
   return 'failed' in section ? `${ROW_BULLET} Unavailable: ${section.failed}` : render(section.data);
+}
+
+/**
+ * The table that opens a report built from several keys: one row per key,
+ * with the figures of its own *Usage* column. Kept as narrow as the quota
+ * table (no source, no plan level: each key's part names both), because the
+ * /zai-limits dialog clips wide tables.
+ */
+export function formatKeySummary(keys: KeySummary[]): string {
+  const rows = keys.map(({ credentials, quota, error }) => [
+    `${ROW_BULLET} ${credentials.label}`,
+    quota ? 'OK' : (error ?? 'Unavailable'),
+    formatUsedPercent(quota?.fiveHour ?? null),
+    formatUsedPercent(quota?.weekly ?? null)
+  ]);
+  return `${MAIN_TITLE_PREFIX}${keys.length} API keys\n\n${formatMarkdownTable(
+    ['Key', 'Status', '5h Used', 'Weekly Used'],
+    ['----', '------', '--------:', '------------:'],
+    rows
+  )}`;
 }
 
 /**

@@ -18,6 +18,8 @@
  * - `options: { codemode: true }` also exposes the tool to Code Mode.
  * - Credential discovery lives in `utils/credentials.ts` and reads the
  *   OpenCode v2 SQLite store (opencode.db) first, then auth.json, then env.
+ *   Every distinct key found gets a part in the report; the TUI's footer
+ *   meter follows the first one, the key OpenCode is using.
  */
 
 import { getEndpoints } from './api/endpoints.js';
@@ -26,10 +28,11 @@ import type { ApiResponse } from './api/client.js';
 import { getTimeWindow, getTimeWindowQueryParams } from './utils/time-window.js';
 import { createMarkdownError, GlmReportError, summarizeError } from './utils/error-formatter.js';
 import { parseQuota } from './quota.js';
-import { formatReport } from './report/format.js';
-import type { UsageSection } from './report/format.js';
+import type { Quota } from './quota.js';
+import { formatKeySummary, formatReport } from './report/format.js';
+import type { KeySummary, UsageSection } from './report/format.js';
 import type { Credentials } from './utils/credentials.js';
-import { getCredentials } from './utils/credentials.js';
+import { listCredentials } from './utils/credentials.js';
 
 // ============================================================================
 // CREDENTIAL ERROR
@@ -48,17 +51,34 @@ function createCredentialError(): string {
   ]);
 }
 
+/**
+ * Any failure as the Markdown block the report shows in place of a key's tables.
+ */
+function toMarkdownError(error: unknown): string {
+  if (error instanceof GlmReportError) {
+    return error.message;
+  }
+  return createMarkdownError('Error', {}, error instanceof Error ? error.message : String(error));
+}
+
 // ============================================================================
 // MAIN QUERY FUNCTION
 // ============================================================================
+
+/** One key's share of the report: what was read from the API, and the Markdown that stands for the key. */
+interface KeyUsage extends KeySummary {
+  credentials: Credentials;
+  /** The key's report, or the error block that replaces it. */
+  report: string;
+}
 
 /**
  * Query all usage statistics
  * @param credentials - API credentials
  * @param detailed - Include per-model usage breakdown
- * @returns Formatted output string
+ * @returns The key's quota and the Markdown that represents it
  */
-async function queryAllUsage(credentials: Credentials, detailed: boolean): Promise<string> {
+async function queryAllUsage(credentials: Credentials, detailed: boolean): Promise<KeyUsage> {
   const endpoints = getEndpoints(credentials.platform);
   // One clock for the whole run, so the printed period, the query and the
   // countdowns cannot straddle an hour boundary.
@@ -70,20 +90,31 @@ async function queryAllUsage(credentials: Credentials, detailed: boolean): Promi
     queryEndpoint(endpoints, credentials.token, 'toolUsage', queryParams)
   ]);
   // Without the quota response there is no report worth showing (and a bad
-  // key fails all three calls the same way): surface that error instead of
-  // an empty report.
+  // key fails all three calls the same way): that key's part is the error,
+  // which leaves the other keys, if any, untouched.
   if (quotaResult.status === 'rejected') {
-    throw quotaResult.reason;
+    return {
+      credentials,
+      quota: null,
+      error: summarizeError(quotaResult.reason),
+      report: toMarkdownError(quotaResult.reason)
+    };
   }
-  return formatReport({
+  const quota = parseQuota(quotaResult.value.data);
+  return {
     credentials,
-    window: getTimeWindow(now),
-    now: now.getTime(),
-    quota: parseQuota(quotaResult.value.data),
-    modelUsage: toSection(modelResult),
-    toolUsage: toSection(toolResult),
-    detailed
-  });
+    quota,
+    error: null,
+    report: formatReport({
+      credentials,
+      window: getTimeWindow(now),
+      now: now.getTime(),
+      quota,
+      modelUsage: toSection(modelResult),
+      toolUsage: toSection(toolResult),
+      detailed
+    })
+  };
 }
 
 function toSection(result: PromiseSettledResult<ApiResponse>): UsageSection {
@@ -102,16 +133,18 @@ function toSection(result: PromiseSettledResult<ApiResponse>): UsageSection {
 export async function executeGlmQuota(input?: { detailed?: boolean }): Promise<string> {
   const detailed = input?.detailed === true;
   try {
-    const credentials = await getCredentials();
-    if (!credentials) {
+    const credentials = await listCredentials();
+    if (credentials.length === 0) {
       return createCredentialError();
     }
-    return await queryAllUsage(credentials, detailed);
+    const usage = await Promise.all(credentials.map((key) => queryAllUsage(key, detailed)));
+    // One key: its report. Several: a summary row per key on top, then every
+    // key's part, so a rejected or expired key never hides the others.
+    return usage.length === 1
+      ? usage[0].report
+      : [formatKeySummary(usage), ...usage.map((key) => key.report)].join('\n\n');
   } catch (error) {
-    if (error instanceof GlmReportError) {
-      return error.message;
-    }
-    return createMarkdownError('Error', {}, error instanceof Error ? error.message : String(error));
+    return toMarkdownError(error);
   }
 }
 

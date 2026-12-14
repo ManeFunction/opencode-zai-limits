@@ -8,6 +8,12 @@ for commit messages.
 
 ## [Unreleased]
 
+### Added
+- Several keys: when more than one Z.AI/Zhipu key is stored (`opencode.db`, `auth.json` or the environment), `/zai-limits`
+  and the `opencode-zai-limits` tool report every key: a summary table (status, 5h and weekly usage) on top, then
+  the full report for each key. A key the API rejects shows its error in its own part instead of hiding the other keys.
+  With a single key the report is unchanged, and the footer meter still follows the key OpenCode is using.
+
 ## [1.0.1] - 2026-11-18
 
 ### Fixed
