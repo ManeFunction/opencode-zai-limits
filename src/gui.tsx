@@ -46,16 +46,18 @@ const Report = Ipc.define({
  * first key in the report; null when the report has no such table.
  */
 function meterOf(markdown: string): string | null {
-  const part = (label: string): string | null => {
+  const part = (label: string, whole = ''): string | null => {
     const match = new RegExp(`^\\| • ${label} \\| [^|]*\\| (\\d+(?:\\.\\d+)?)% \\| ([^|]+) \\|`, 'm').exec(markdown)
     if (!match) return null
     const share = `${Math.round(Number(match[1]))}%`
     // `1h 55m (12:19)` -> `1h 55m`; the monthly MCP pool has `—` instead.
     const until = match[2].trim().replace(/ \([^)]*\)$/, '')
-    // A window that has just been reset shows its share alone: `0%`, with no time until a reset.
-    return until === '—' ? share : `${until} : ${share}`
+    // A window that has just been reset has nothing used and no reset time yet: the 5-hour one
+    // is whole then, and says so; any other one shows its share alone.
+    if (until === '—') return share === '0%' && whole ? whole : share;
+    return `${until} : ${share}`
   }
-  const parts = [part('5h Credits'), part('Weekly Credits')].filter((part): part is string => part !== null)
+  const parts = [part('5h Credits', '5h'), part('Weekly Credits')].filter((part): part is string => part !== null)
   if (parts.length === 0) return null
   // `| • Credits Pack (1 pack) | … | 5.2% | 2027-02-17 21:40 |`: the share of the pack that is used,
   // and when it expires. Both from the report, as with the windows.

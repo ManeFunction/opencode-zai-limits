@@ -35,7 +35,8 @@ command talk to a plain monitoring endpoint, so they never burn the credits they
   one, with real tables. OpenCode Desktop does
   not load the terminal part, so this is a part of its own (`./gui-experimental`).
   The colour of the meter follows the window with the least left: the 5-hour credits as in the terminal (green above
-  50 %, yellow above 20 %), and the week once it is nearly used up (yellow at 20 % left, red at 5 %).
+  50 %, yellow above 20 %), and the week once it is nearly used up (yellow at 20 % left, red at 5 %). Right after
+  a reset the 5-hour window reads `5h`, until something is used in it.
 - **Credits Pack** (where the account has one): the credits left of the packs bought on top of the plan, and when
   the share of it that is used, and when the pack in use expires (Z.ai writes its times in UTC+8; the report shows
   them in yours). One more request, to an endpoint that answers to the API key.
