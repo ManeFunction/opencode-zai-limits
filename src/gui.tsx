@@ -52,8 +52,7 @@ function meterOf(markdown: string): string | null {
     const share = `${Math.round(Number(match[1]))}%`
     // `1h 55m (12:19)` -> `1h 55m`; the monthly MCP pool has `—` instead.
     const until = match[2].trim().replace(/ \([^)]*\)$/, '')
-    // A window that has not started (nothing used, so no reset time) is left out, as the terminal meter does.
-    if (until === '—' && share === '0%') return null
+    // A window that has just been reset shows its share alone: `0%`, with no time until a reset.
     return until === '—' ? share : `${until} : ${share}`
   }
   const parts = [part('5h Credits'), part('Weekly Credits')].filter((part): part is string => part !== null)
