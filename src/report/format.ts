@@ -15,6 +15,7 @@ import {
 } from '../utils/markdown-constants.js';
 import { formatClock, formatDuration, timeUntil } from '../utils/duration.js';
 import { asNumber } from '../quota.js';
+import { API_TIME_ZONE } from '../quota.js';
 import type { CreditsPack } from '../quota.js';
 import type { Quota, QuotaWindow } from '../quota.js';
 import type { Credentials } from '../utils/credentials.js';
@@ -24,6 +25,14 @@ import type { TimeWindow } from '../utils/time-window.js';
 export type UsageSection = { data: Record<string, unknown> | null } | { failed: string };
 
 export type ReportCredentials = Pick<Credentials, 'platform' | 'label' | 'source'>;
+
+/** An instant the API wrote in `API_TIME_ZONE`, as `yyyy-MM-dd HH:mm` in the local time; null when it is not a date. */
+function localTime(apiTime: string): string | null {
+  const date = new Date(`${apiTime.replace(' ', 'T')}${API_TIME_ZONE}`);
+  if (Number.isNaN(date.getTime())) return null;
+  const pad = (value: number): string => String(value).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
 
 /** The Credits Pack of the account, why it could not be read, or that there is none. */
 export type CreditsPackSection = { data: CreditsPack | null } | { failed: string };
@@ -234,21 +243,32 @@ export function formatRejectedKeys(keys: KeySummary[]): string {
 }
 
 function formatCreditsPack(section: CreditsPackSection): string {
-  const columns = ['Pack', 'Left', 'Expires'];
-  const separator = ['----', '------:', '-------------------'];
+  const columns = ['Pack', 'Left', 'Used', 'Expires'];
+  const separator = ['----', '------:', '----:', '----------------'];
   if ('failed' in section) {
     // An add-on that could not be read costs one row, never the report.
-    return `${SECTION_HEADERS.CREDITS_PACK}\n\n${formatMarkdownTable(columns, separator, [[`${ROW_BULLET} Credits Pack`, `Unavailable: ${section.failed}`, '—']])}`;
+    return `${SECTION_HEADERS.CREDITS_PACK}\n\n${formatMarkdownTable(columns, separator, [
+      [`${ROW_BULLET} Credits Pack`, '—', '—', `Unavailable: ${section.failed}`]
+    ])}`;
   }
   const pack = section.data;
   if (!pack) return '';
   const left = pack.balance === null ? '—' : formatNumber(pack.balance);
   const of = pack.magnitude === null ? '' : ` / ${formatNumber(pack.magnitude)}`;
-  const share = pack.remainingPercent === null ? '' : ` (${pack.remainingPercent.toFixed(1)}%)`;
+  // The share used, as the Usage column of the plan's windows. The API gives the share left;
+  // without it, the amounts decide.
+  const fromAmounts =
+    pack.balance !== null && pack.magnitude ? 100 * (1 - pack.balance / pack.magnitude) : null;
+  const used = pack.remainingPercent !== null ? 100 - pack.remainingPercent : fromAmounts;
   const packs = pack.packs === null ? '' : ` (${formatNumber(pack.packs)} pack${pack.packs === 1 ? '' : 's'}`;
   const unused = pack.unusedPacks ? `, ${formatNumber(pack.unusedPacks)} unused` : '';
   return `${SECTION_HEADERS.CREDITS_PACK}\n\n${formatMarkdownTable(columns, separator, [
-    [`${ROW_BULLET} Credits Pack${packs}${unused})`, `**${left}${of}**${share}`, pack.expiresAt ?? '—']
+    [
+      `${ROW_BULLET} Credits Pack${packs}${unused})`,
+      `**${left}${of}**`,
+      used === null ? '—' : `${used.toFixed(1)}%`,
+      (pack.expiresAt && localTime(pack.expiresAt)) ?? '—'
+    ]
   ])}`;
 }
 

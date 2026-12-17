@@ -10,7 +10,8 @@ for commit messages.
 
 ### Added
 - **Credits Pack**: when the account has one, the report shows the credits left of the packs bought on top of the plan and
-  when the pack in use expires, and the desktop meter adds a `Pack` segment. One more request, to
+  the share of it that is used and when the pack in use expires, and the desktop meter adds a `Pack` segment.
+  Z.ai writes its times in UTC+8; the report shows them in the local time. One more request, to
   `api/biz/boosterPack/usage/remaining`, which answers to the API key. It is not made on the China platform, where the
   endpoint was not verified. A pack that cannot be read costs one row, never the report.
 - Several keys: when more than one Z.AI/Zhipu key is stored (`opencode.db`, `auth.json` or the environment), `/zai-limits`

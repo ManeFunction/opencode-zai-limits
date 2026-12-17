@@ -52,13 +52,18 @@ function meterOf(markdown: string): string | null {
     const share = `${Math.round(Number(match[1]))}%`
     // `1h 55m (12:19)` -> `1h 55m`; the monthly MCP pool has `—` instead.
     const until = match[2].trim().replace(/ \([^)]*\)$/, '')
+    // A window that has not started (nothing used, so no reset time) is left out, as the terminal meter does.
+    if (until === '—' && share === '0%') return null
     return until === '—' ? share : `${until} : ${share}`
   }
   const parts = [part('5h Credits'), part('Weekly Credits')].filter((part): part is string => part !== null)
   if (parts.length === 0) return null
-  // `| • Credits Pack (1 pack) | **68,880.45 / 70,000** (98.4%) | … |`: credits left of the pack, when there is one.
-  const pack = /^\| • Credits Pack[^|]*\| \*\*([\d,]+)/m.exec(markdown)
-  return pack ? `z.ai | ${parts.join(' | ')} | Pack ${Math.round(Number(pack[1].replaceAll(',', ''))).toLocaleString('en-US')}` : `z.ai | ${parts.join(' | ')}`;
+  // `| • Credits Pack (1 pack) | … | 5.2% | 2027-02-17 21:40 |`: the share of the pack that is used,
+  // and when it expires. Both from the report, as with the windows.
+  const pack = /^\| • Credits Pack[^|]*\|[^|]*\| (\d+(?:\.\d+)?)% \| \d{4}-(\d{2})-(\d{2})/m.exec(markdown)
+  if (!pack) return `z.ai | ${parts.join(' | ')}`;
+  const month = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][Number(pack[2]) - 1];
+  return `z.ai | ${parts.join(' | ')} | Pack ${pack[1]}% (${Number(pack[3])} ${month})`;
 }
 
 /**

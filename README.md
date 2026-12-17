@@ -37,7 +37,8 @@ command talk to a plain monitoring endpoint, so they never burn the credits they
   The colour of the meter follows the window with the least left: the 5-hour credits as in the terminal (green above
   50 %, yellow above 20 %), and the week once it is nearly used up (yellow at 20 % left, red at 5 %).
 - **Credits Pack** (where the account has one): the credits left of the packs bought on top of the plan, and when
-  the pack in use expires. One more request, to an endpoint that answers to the API key.
+  the share of it that is used, and when the pack in use expires (Z.ai writes its times in UTC+8; the report shows
+  them in yours). One more request, to an endpoint that answers to the API key.
 - **Credit-native**: speaks the CREDIT_LIMIT format (5h and weekly windows), not the legacy token quotas; no fake
   fallback numbers.
 - **Zero dependencies**: nothing is installed at runtime. The server part is plain TypeScript; the TUI part is
@@ -124,9 +125,9 @@ OpenCode Desktop), and one plugin entry loads all of them.
 
 ##### 🎁 Credits Pack
 
-| Pack | Left | Expires |
-|----|------:|-------------------|
-| • Credits Pack (1 pack) | **9,400 / 10,000** (94.0%) | 2027-02-18 02:40:31 |
+| Pack | Left | Used | Expires |
+|----|------:|----:|----------------|
+| • Credits Pack (1 pack) | **9,400 / 10,000** | 6.0% | 2027-02-17 21:40 |
 ```
 
   With several keys stored, the report starts with one row per key the API accepts, shows that report for each of

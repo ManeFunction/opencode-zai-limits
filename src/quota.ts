@@ -109,6 +109,13 @@ export function parseQuota(raw: unknown): Quota {
   return quota;
 }
 
+/**
+ * The zone Z.ai writes its times in, as `yyyy-MM-dd HH:mm:ss` without one: that of its
+ * console, UTC+8. Seen on a pack bought at 21:40 Moscow time: the order says
+ * `02:40:31` of the next day.
+ */
+export const API_TIME_ZONE = '+08:00';
+
 /** A Credits Pack: credits bought on top of the plan, used once the plan's windows are exhausted. */
 export interface CreditsPack {
   /** Credits left, as the API counts them, fractions included. */
@@ -119,7 +126,7 @@ export interface CreditsPack {
   remainingPercent: number | null;
   packs: number | null;
   unusedPacks: number | null;
-  /** When the pack in use runs out, as the API writes it: the time zone is not documented. */
+  /** When the pack in use runs out, as the API writes it, in `API_TIME_ZONE`. */
   expiresAt: string | null;
 }
 
