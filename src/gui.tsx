@@ -58,12 +58,19 @@ function meterOf(markdown: string): string | null {
   return parts.length === 0 ? null : `z.ai | ${parts.join(' | ')}`
 }
 
-/** The colour of the meter: what is left of the first window decides, as in the terminal UI. */
+/**
+ * The colour of the meter: the window in the worst state decides. The
+ * terminal footer looks at the 5-hour credits only. Here the week counts
+ * too, but only once it is nearly used up: half a week left is no warning.
+ */
 function colorOf(meter: string): string {
-  // The first segment is `<time left> : <share>%`, or `<share>%` alone without a reset time.
-  const used = Number(/^z\.ai \| (?:[^|%]*: )?(\d+)%/.exec(meter)?.[1] ?? 0)
-  const remaining = 100 - used
-  return remaining > 50 ? '#22c55e' : remaining > 20 ? '#eab308' : '#ef4444'
+  // The first segment is the 5-hour window; the others are the week and anything the plan adds.
+  const tones = [...meter.matchAll(/(\d+)%/g)].map((match, index) => {
+    const left = 100 - Number(match[1])
+    const [yellow, red] = index === 0 ? [50, 20] : [20, 5]
+    return left > yellow ? 0 : left > red ? 1 : 2
+  })
+  return ['#22c55e', '#eab308', '#ef4444'][tones.length === 0 ? 0 : Math.max(...tones)]
 }
 
 function Meter(props: { meter: string | null; failed: boolean; open: () => void }) {
