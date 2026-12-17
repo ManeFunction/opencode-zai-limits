@@ -27,10 +27,11 @@ import { queryEndpoint } from './api/client.js';
 import type { ApiResponse } from './api/client.js';
 import { getTimeWindow, getTimeWindowQueryParams } from './utils/time-window.js';
 import { createMarkdownError, GlmReportError, summarizeError } from './utils/error-formatter.js';
-import { parseQuota } from './quota.js';
+import { parseCreditsPack, parseQuota } from './quota.js';
+import type { CreditsPack } from './quota.js';
 import type { Quota } from './quota.js';
 import { formatKeySummary, formatRejectedKeys, formatReport } from './report/format.js';
-import type { KeySummary, UsageSection } from './report/format.js';
+import type { CreditsPackSection, KeySummary, UsageSection } from './report/format.js';
 import type { Credentials } from './utils/credentials.js';
 import { listCredentials } from './utils/credentials.js';
 
@@ -84,10 +85,15 @@ async function queryAllUsage(credentials: Credentials, detailed: boolean): Promi
   // countdowns cannot straddle an hour boundary.
   const now = new Date();
   const queryParams = getTimeWindowQueryParams(now);
-  const [quotaResult, modelResult, toolResult] = await Promise.allSettled([
+  // The Credits Pack is an add-on: it is asked for where its endpoint exists, and its
+  // failure is one row of the report, never the report.
+  const [quotaResult, modelResult, toolResult, packResult] = await Promise.allSettled([
     queryEndpoint(endpoints, credentials.token, 'quotaLimit'),
     queryEndpoint(endpoints, credentials.token, 'modelUsage', queryParams),
-    queryEndpoint(endpoints, credentials.token, 'toolUsage', queryParams)
+    queryEndpoint(endpoints, credentials.token, 'toolUsage', queryParams),
+    endpoints.creditsPack
+      ? queryEndpoint(endpoints, credentials.token, 'creditsPack').then((response) => parseCreditsPack(response.data))
+      : Promise.resolve<CreditsPack | null>(null)
   ]);
   // Without the quota response there is no report worth showing (and a bad
   // key fails all three calls the same way): that key's part is the error,
@@ -112,7 +118,8 @@ async function queryAllUsage(credentials: Credentials, detailed: boolean): Promi
       quota,
       modelUsage: toSection(modelResult),
       toolUsage: toSection(toolResult),
-      detailed
+      detailed,
+      creditsPack: toCreditsPackSection(endpoints, packResult)
     })
   };
 }
@@ -120,6 +127,14 @@ async function queryAllUsage(credentials: Credentials, detailed: boolean): Promi
 /** The name of a key above its part of a multi-key report. */
 function keyHeading(credentials: Credentials): string {
   return `#### 🔑 ${credentials.label} (${credentials.source})`;
+}
+
+function toCreditsPackSection(
+  endpoints: ReturnType<typeof getEndpoints>,
+  result: PromiseSettledResult<CreditsPack | null>
+): CreditsPackSection | undefined {
+  if (!endpoints.creditsPack) return undefined;
+  return result.status === 'rejected' ? { failed: summarizeError(result.reason) } : { data: result.value };
 }
 
 function toSection(result: PromiseSettledResult<ApiResponse>): UsageSection {

@@ -55,7 +55,10 @@ function meterOf(markdown: string): string | null {
     return until === '—' ? share : `${until} : ${share}`
   }
   const parts = [part('5h Credits'), part('Weekly Credits')].filter((part): part is string => part !== null)
-  return parts.length === 0 ? null : `z.ai | ${parts.join(' | ')}`
+  if (parts.length === 0) return null
+  // `| • Credits Pack (1 pack) | **68,880.45 / 70,000** (98.4%) | … |`: credits left of the pack, when there is one.
+  const pack = /^\| • Credits Pack[^|]*\| \*\*([\d,]+)/m.exec(markdown)
+  return pack ? `z.ai | ${parts.join(' | ')} | Pack ${Math.round(Number(pack[1].replaceAll(',', ''))).toLocaleString('en-US')}` : `z.ai | ${parts.join(' | ')}`;
 }
 
 /**

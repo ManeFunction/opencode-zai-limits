@@ -108,3 +108,39 @@ export function parseQuota(raw: unknown): Quota {
   }
   return quota;
 }
+
+/** A Credits Pack: credits bought on top of the plan, used once the plan's windows are exhausted. */
+export interface CreditsPack {
+  /** Credits left, as the API counts them, fractions included. */
+  balance: number | null;
+  /** Credits the pack or packs hold in total. */
+  magnitude: number | null;
+  /** Share left, 0–100. */
+  remainingPercent: number | null;
+  packs: number | null;
+  unusedPacks: number | null;
+  /** When the pack in use runs out, as the API writes it: the time zone is not documented. */
+  expiresAt: string | null;
+}
+
+/**
+ * Parse the `data` of a `boosterPack/usage/remaining` answer.
+ * @param raw - The `data` object of the response
+ * @returns The pack, or null when the account has none: no data, no packs, or nothing in them
+ */
+export function parseCreditsPack(raw: unknown): CreditsPack | null {
+  const data = asRecord(raw);
+  if (!data) return null;
+  const magnitude = asNumber(data.totalMagnitude);
+  const packs = asNumber(data.packageCount);
+  if (packs === 0 || magnitude === null || magnitude === 0) return null;
+  const expiresAt = data.nearestExpireTime;
+  return {
+    balance: asNumber(data.totalBalance),
+    magnitude,
+    remainingPercent: asNumber(data.remainingPercent),
+    packs,
+    unusedPacks: asNumber(data.unusedPackCount),
+    expiresAt: typeof expiresAt === 'string' && expiresAt ? expiresAt : null
+  };
+}

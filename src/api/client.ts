@@ -326,17 +326,18 @@ function makeRequest(options: RequestOptions): Promise<ApiResponse> {
  * Query a single endpoint
  * @param endpoints - Endpoints configuration
  * @param authToken - Authentication token
- * @param endpointKey - Which endpoint to query ('modelUsage' | 'toolUsage' | 'quotaLimit')
+ * @param endpointKey - Which endpoint to query ('modelUsage' | 'toolUsage' | 'quotaLimit' | 'creditsPack')
  * @param queryParams - Optional query parameters
  * @returns Promise resolving to API response
  */
 async function queryEndpoint(
   endpoints: Endpoints,
   authToken: string,
-  endpointKey: 'modelUsage' | 'toolUsage' | 'quotaLimit',
+  endpointKey: 'modelUsage' | 'toolUsage' | 'quotaLimit' | 'creditsPack',
   queryParams?: string
 ): Promise<ApiResponse> {
-  const url = endpoints[endpointKey];
+  // The Credits Pack has no endpoint on every platform; the caller leaves it out there.
+  const url: string = endpoints[endpointKey] ?? '';
   return makeRequest({ url, authToken, queryParams });
 }
 

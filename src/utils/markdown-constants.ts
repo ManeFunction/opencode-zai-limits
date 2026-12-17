@@ -15,6 +15,7 @@ export const SECTION_HEADERS = {
   MCP_BREAKDOWN: '##### 🔧 MCP Tool Breakdown',
   MODEL_USAGE: '##### 🤖 Model Usage (24h)',
   TOOL_USAGE: '##### 🛠️ Tool Usage (24h)',
+  CREDITS_PACK: '##### 🎁 Credits Pack',
 } as const
 
 /**

@@ -15,6 +15,7 @@ import {
 } from '../utils/markdown-constants.js';
 import { formatClock, formatDuration, timeUntil } from '../utils/duration.js';
 import { asNumber } from '../quota.js';
+import type { CreditsPack } from '../quota.js';
 import type { Quota, QuotaWindow } from '../quota.js';
 import type { Credentials } from '../utils/credentials.js';
 import type { TimeWindow } from '../utils/time-window.js';
@@ -23,6 +24,9 @@ import type { TimeWindow } from '../utils/time-window.js';
 export type UsageSection = { data: Record<string, unknown> | null } | { failed: string };
 
 export type ReportCredentials = Pick<Credentials, 'platform' | 'label' | 'source'>;
+
+/** The Credits Pack of the account, why it could not be read, or that there is none. */
+export type CreditsPackSection = { data: CreditsPack | null } | { failed: string };
 
 /** One key's row in the summary table of a multi-key report, or one line of the note about the others. */
 export interface KeySummary {
@@ -44,6 +48,8 @@ export interface ReportInput {
   toolUsage: UsageSection;
   /** Adds the per-model token rows. */
   detailed: boolean;
+  /** Left out where the platform has no endpoint for the pack. */
+  creditsPack?: CreditsPackSection;
 }
 
 /**
@@ -227,6 +233,25 @@ export function formatRejectedKeys(keys: KeySummary[]): string {
   return ['##### ⚠️ Keys not accepted by the API', '', ...lines].join('\n');
 }
 
+function formatCreditsPack(section: CreditsPackSection): string {
+  const columns = ['Pack', 'Left', 'Expires'];
+  const separator = ['----', '------:', '-------------------'];
+  if ('failed' in section) {
+    // An add-on that could not be read costs one row, never the report.
+    return `${SECTION_HEADERS.CREDITS_PACK}\n\n${formatMarkdownTable(columns, separator, [[`${ROW_BULLET} Credits Pack`, `Unavailable: ${section.failed}`, '—']])}`;
+  }
+  const pack = section.data;
+  if (!pack) return '';
+  const left = pack.balance === null ? '—' : formatNumber(pack.balance);
+  const of = pack.magnitude === null ? '' : ` / ${formatNumber(pack.magnitude)}`;
+  const share = pack.remainingPercent === null ? '' : ` (${pack.remainingPercent.toFixed(1)}%)`;
+  const packs = pack.packs === null ? '' : ` (${formatNumber(pack.packs)} pack${pack.packs === 1 ? '' : 's'}`;
+  const unused = pack.unusedPacks ? `, ${formatNumber(pack.unusedPacks)} unused` : '';
+  return `${SECTION_HEADERS.CREDITS_PACK}\n\n${formatMarkdownTable(columns, separator, [
+    [`${ROW_BULLET} Credits Pack${packs}${unused})`, `**${left}${of}**${share}`, pack.expiresAt ?? '—']
+  ])}`;
+}
+
 /**
  * Build the full Markdown report.
  */
@@ -235,6 +260,7 @@ export function formatReport(input: ReportInput): string {
   return [
     formatMarkdownHeader(getPlatformName(credentials.platform), window.startTime, window.endTime, quota.level, credentials),
     `${SECTION_HEADERS.QUOTA_USAGE}\n\n${formatQuotaUsageTable(quota, now)}`,
+    ...(input.creditsPack ? [formatCreditsPack(input.creditsPack)] : []),
     `${SECTION_HEADERS.MCP_BREAKDOWN}\n\n${formatMcpBreakdownTable(quota)}`,
     `${SECTION_HEADERS.MODEL_USAGE}\n\n${formatSection(input.modelUsage, (data) => formatModelUsageTable(data, detailed))}`,
     `${SECTION_HEADERS.TOOL_USAGE}\n\n${formatSection(input.toolUsage, formatToolUsageTable)}`
