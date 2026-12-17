@@ -9,6 +9,10 @@ for commit messages.
 ## [Unreleased]
 
 ### Added
+- **Credits Pack**: when the account has one, the report shows the credits left of the packs bought on top of the plan and
+  when the pack in use expires, and the desktop meter adds a `Pack` segment. One more request, to
+  `api/biz/boosterPack/usage/remaining`, which answers to the API key. It is not made on the China platform, where the
+  endpoint was not verified. A pack that cannot be read costs one row, never the report.
 - Several keys: when more than one Z.AI/Zhipu key is stored (`opencode.db`, `auth.json` or the environment), `/zai-limits`
   and the `opencode-zai-limits` tool report every key: a summary table (status, 5h and weekly usage) on top, then
   the full report for each key. A key the API rejects shows its error in its own part instead of hiding the other keys.

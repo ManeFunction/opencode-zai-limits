@@ -36,6 +36,8 @@ command talk to a plain monitoring endpoint, so they never burn the credits they
   not load the terminal part, so this is a part of its own (`./gui-experimental`).
   The colour of the meter follows the window with the least left: the 5-hour credits as in the terminal (green above
   50 %, yellow above 20 %), and the week once it is nearly used up (yellow at 20 % left, red at 5 %).
+- **Credits Pack** (where the account has one): the credits left of the packs bought on top of the plan, and when
+  the pack in use expires. One more request, to an endpoint that answers to the API key.
 - **Credit-native**: speaks the CREDIT_LIMIT format (5h and weekly windows), not the legacy token quotas; no fake
   fallback numbers.
 - **Zero dependencies**: nothing is installed at runtime. The server part is plain TypeScript; the TUI part is
@@ -119,6 +121,12 @@ OpenCode Desktop), and one plugin entry loads all of them.
 | • 5h Credits | **767 / 2,000** | 38.0% | 2h 28m (23:29) |
 | • Weekly Credits | **767 / 10,000** | 7.0% | 6d 20h (Thu 17:02) |
 | • MCP (1 Month) | **40 / 1,000** | 4.0% | — |
+
+##### 🎁 Credits Pack
+
+| Pack | Left | Expires |
+|----|------:|-------------------|
+| • Credits Pack (1 pack) | **9,400 / 10,000** (94.0%) | 2027-02-18 02:40:31 |
 ```
 
   With several keys stored, the report starts with one row per key the API accepts, shows that report for each of
@@ -154,7 +162,7 @@ OpenCode Desktop), and one plugin entry loads all of them.
 - The 5-hour window on the Coding Plan is *rolling*: credits come back 5 hours after each consumption, so right after
   the nominal reset the meter may still show 1% until the last old usage ages out.
 - The meter polls a monitoring endpoint every 2 minutes per OpenCode TUI process, and `/zai-limits` makes three
-  requests per stored key when you open or refresh it. All of them are plain GETs, so neither consumes credits or tokens.
+  requests per stored key when you open or refresh it, and a fourth for the Credits Pack on `api.z.ai`. All of them are plain GETs, so neither consumes credits or tokens.
 - The monitor endpoints are not documented by Z.ai. They are the same ones the official console and plugins use, but
   they may change without notice.
 
