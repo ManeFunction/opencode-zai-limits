@@ -10,7 +10,9 @@ for commit messages.
 
 ### Added
 - **Credits Pack**: when the account has one, the report shows the credits left of the packs bought on top of the plan and
-  the share of it that is used and when the pack in use expires, and the desktop meter adds a `Pack` segment.
+  the share of it that is used and when the pack in use expires (with several packs: their total and the earliest
+  expiry), and the desktop meter adds a `Pack` segment. After a reset the 5-hour window of the meter reads `5h : 0%`
+  until something is used in it.
   Z.ai writes its times in UTC+8; the report shows them in the local time. One more request, to
   `api/biz/boosterPack/usage/remaining`, which answers to the API key. It is not made on the China platform, where the
   endpoint was not verified. A pack that cannot be read costs one row, never the report.

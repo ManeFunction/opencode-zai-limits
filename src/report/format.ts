@@ -243,8 +243,9 @@ export function formatRejectedKeys(keys: KeySummary[]): string {
 }
 
 function formatCreditsPack(section: CreditsPackSection): string {
-  const columns = ['Pack', 'Left', 'Used', 'Expires'];
-  const separator = ['----', '------:', '----:', '----------------'];
+  // With several packs the row shows their total and the earliest expiry: the pack in use runs out first.
+  const columns = ['Pack', 'Left', 'Used', 'Next expiry'];
+  const separator = ['----', '------:', '----:', '-------------'];
   if ('failed' in section) {
     // An add-on that could not be read costs one row, never the report.
     return `${SECTION_HEADERS.CREDITS_PACK}\n\n${formatMarkdownTable(columns, separator, [

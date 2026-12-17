@@ -54,7 +54,7 @@ function meterOf(markdown: string): string | null {
     const until = match[2].trim().replace(/ \([^)]*\)$/, '')
     // A window that has just been reset has nothing used and no reset time yet: the 5-hour one
     // is whole then, and says so; any other one shows its share alone.
-    if (until === '—') return share === '0%' && whole ? whole : share;
+    if (until === '—') return share === '0%' && whole ? `${whole} : ${share}` : share;
     return `${until} : ${share}`
   }
   const parts = [part('5h Credits', '5h'), part('Weekly Credits')].filter((part): part is string => part !== null)
