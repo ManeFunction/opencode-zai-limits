@@ -34,6 +34,8 @@ command talk to a plain monitoring endpoint, so they never burn the credits they
   in the composer's `/` menu and in the command palette, opening the report in a dialog drawn like the terminal
   one, with real tables. OpenCode Desktop does
   not load the terminal part, so this is a part of its own (`./gui-experimental`).
+  The colour of the meter follows the window with the least left: the 5-hour credits as in the terminal (green above
+  50 %, yellow above 20 %), and the week once it is nearly used up (yellow at 20 % left, red at 5 %).
 - **Credit-native**: speaks the CREDIT_LIMIT format (5h and weekly windows), not the legacy token quotas; no fake
   fallback numbers.
 - **Zero dependencies**: nothing is installed at runtime. The server part is plain TypeScript; the TUI part is

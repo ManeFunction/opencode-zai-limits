@@ -20,6 +20,8 @@ for commit messages.
   The window gets the report from the plugin's `main`, which runs the same `executeGlmQuota` as the tool, over an
   Ipc. Built with Vite into one CommonJS file; `vite`, `vite-plugin-solid`, `solid-js` and `@opencode/plugin` are
   development dependencies for that, and the published package ships only `dist/`.
+  The colour of the meter follows the window with the least left: the week counts once it is nearly used up (yellow at
+  20 % left, red at 5 %).
 
 ### Fixed
 - A key the API rejects inside an HTTP 200 envelope (`code: 1000`, `msg: "身份验证失败。"`, authentication failed) is reported as
