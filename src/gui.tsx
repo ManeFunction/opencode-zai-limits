@@ -15,8 +15,12 @@
  * Both parts read the Markdown with the same parser as the terminal dialog
  * (`report/markdown.ts`), so none of them can read the report differently.
  *
- * The meter is read from the report of the first key, the one OpenCode is
- * using: the same quota table the dialog shows, so the two cannot disagree.
+ * The meter is kept by `main`, once for all windows: every two minutes it
+ * asks for the quota and the Credits Pack of the key OpenCode is using (two
+ * requests, `readMeter`) and pushes the line to every window as the Ipc's
+ * state. Windows keep no timer of their own. The line is built from the same
+ * parsed quota as the report's tables (`report/meter.ts`), so the two cannot
+ * disagree; opening or refreshing the report refreshes the meter as well.
  *
  * Built by `vite build` into one CommonJS file (vite.config.ts), as OpenCode
  * Desktop requires. The app supplies `solid-js`, `effect` and
@@ -27,45 +31,27 @@ import { Command, Ipc, Plugin, Slot } from '@opencode/plugin/gui'
 import type { Context } from '@opencode/plugin/gui'
 import { createSignal, For, Show } from 'solid-js'
 import type { JSX } from 'solid-js'
-import { executeGlmQuota } from './index.js'
+import { executeGlmQuota, readMeter } from './index.js'
 import { parseReport } from './report/markdown.js'
 import type { Block, TableColumn } from './report/markdown.js'
 
 const REFRESH_MS = 2 * 60 * 1000
 
-/** main -> window: the Markdown report, as the `opencode-zai-limits` tool returns it. */
+/** What every window's meter shows: the line, or a short problem when there is none. */
+const MeterState = Schema.Struct({ meter: Schema.NullOr(Schema.String), problem: Schema.NullOr(Schema.String) })
+type MeterState = typeof MeterState.Type
+
+/**
+ * main -> window: the meter, as state main pushes to every window, and the
+ * Markdown report, as the `opencode-zai-limits` tool returns it.
+ */
 const Report = Ipc.define({
   id: 'opencode-zai-limits.report',
+  state: MeterState,
   methods: {
     read: { input: Schema.Struct({ detailed: Schema.Boolean }), output: Schema.String }
   }
 })
-
-/**
- * `z.ai | 1h 55m : 27% | 4h 45m : 66%`, read from the quota table of the
- * first key in the report; null when the report has no such table.
- */
-function meterOf(markdown: string): string | null {
-  const part = (label: string, whole = ''): string | null => {
-    const match = new RegExp(`^\\| • ${label} \\| [^|]*\\| (\\d+(?:\\.\\d+)?)% \\| ([^|]+) \\|`, 'm').exec(markdown)
-    if (!match) return null
-    const share = `${Math.round(Number(match[1]))}%`
-    // `1h 55m (12:19)` -> `1h 55m`; the monthly MCP pool has `—` instead.
-    const until = match[2].trim().replace(/ \([^)]*\)$/, '')
-    // A window that has just been reset has nothing used and no reset time yet: the 5-hour one
-    // is whole then, and says so; any other one shows its share alone.
-    if (until === '—') return share === '0%' && whole ? `${whole} : ${share}` : share;
-    return `${until} : ${share}`
-  }
-  const parts = [part('5h Credits', '5h'), part('Weekly Credits')].filter((part): part is string => part !== null)
-  if (parts.length === 0) return null
-  // `| • Credits Pack (1 pack) | … | 5.2% | 2027-02-17 21:40 |`: the share of the pack that is used,
-  // and when it expires. Both from the report, as with the windows.
-  const pack = /^\| • Credits Pack[^|]*\|[^|]*\| (\d+(?:\.\d+)?)% \| \d{4}-(\d{2})-(\d{2})/m.exec(markdown)
-  if (!pack) return `z.ai | ${parts.join(' | ')}`;
-  const month = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][Number(pack[2]) - 1];
-  return `z.ai | ${parts.join(' | ')} | Pack ${pack[1]}% (${Number(pack[3])} ${month})`;
-}
 
 /**
  * The colour of the meter: the window in the worst state decides. The
@@ -82,7 +68,9 @@ function colorOf(meter: string): string {
   return ['#22c55e', '#eab308', '#ef4444'][tones.length === 0 ? 0 : Math.max(...tones)]
 }
 
-function Meter(props: { meter: string | null; failed: boolean; open: () => void }) {
+function Meter(props: { state: MeterState | undefined; open: () => void }) {
+  const meter = () => props.state?.meter ?? null
+  const problem = () => props.state?.problem ?? null
   return (
     <button
       type="button"
@@ -93,14 +81,14 @@ function Meter(props: { meter: string | null; failed: boolean; open: () => void 
         padding: '0 10px',
         border: 'none',
         background: 'transparent',
-        color: props.meter ? colorOf(props.meter) : 'inherit',
-        opacity: props.meter ? '1' : '0.6',
+        color: meter() ? colorOf(meter()!) : 'inherit',
+        opacity: meter() ? '1' : '0.6',
         cursor: 'pointer',
         'white-space': 'nowrap'
       }}
       onClick={() => props.open()}
     >
-      {props.meter ?? (props.failed ? 'z.ai ⚠️ usage unavailable' : 'z.ai …')}
+      {meter() ?? (problem() ? `z.ai ⚠️ ${problem()}` : 'z.ai …')}
     </button>
   )
 }
@@ -232,32 +220,50 @@ function ReportDialog(props: { ctx: Context; close: () => void }) {
 
 export default Plugin.define({
   main(ctx) {
-    ctx.provide(Report, {
-      read: (input) => executeGlmQuota({ detailed: input.detailed })
+    let state: MeterState = { meter: null, problem: null }
+    let running: Promise<void> | null = null
+    let timer: ReturnType<typeof setInterval> | undefined
+    /** Reads the meter once; a refresh that already runs is joined, not started again. */
+    const refresh = (): Promise<void> =>
+      (running ??= readMeter()
+        .then((reading) => {
+          // A transient failure keeps the last line: the next tick may succeed.
+          if (reading.transient && state.meter) return
+          state = { meter: reading.meter, problem: reading.problem }
+          provider.changed()
+        })
+        .catch(() => undefined)
+        .finally(() => {
+          running = null
+        }))
+    /** Polls only once a window has asked for the meter: no requests while no window shows it. */
+    const start = () => {
+      if (timer) return
+      void refresh()
+      timer = setInterval(() => void refresh(), REFRESH_MS)
+    }
+    const provider = ctx.provide(Report, {
+      state: () => {
+        start()
+        return state
+      },
+      read: async (input) => {
+        // The report is fresh now; let the meter catch up with it.
+        void refresh()
+        return executeGlmQuota({ detailed: input.detailed })
+      }
     })
+    return () => clearInterval(timer)
   },
   setup(ctx) {
-    const [meter, setMeter] = createSignal<string | null>(null)
-    const [failed, setFailed] = createSignal(false)
-    /** Reads the report of the keys once. A refresh that already runs is not started again. */
-    const refresh = async () => {
-      try {
-        setMeter(meterOf(await ctx.main(Report).read({ detailed: false })))
-        setFailed(false)
-      } catch {
-        // A failed read is shown as such; the next tick may succeed.
-        setFailed(true)
-      }
-    }
-    void refresh()
-    const timer = setInterval(() => void refresh(), REFRESH_MS)
+    const report = ctx.main(Report)
 
     const open = () =>
       ctx.dialogs.open((dialog) => <ReportDialog ctx={ctx} close={dialog.close} />, { replace: true })
 
     ctx.add(Slot, {
       at: 'window.bottom',
-      render: () => <Meter meter={meter()} failed={failed()} open={open} />
+      render: () => <Meter state={report.state()} open={open} />
     })
     ctx.add(Command, {
       id: 'limits',
@@ -269,7 +275,5 @@ export default Plugin.define({
         open()
       }
     })
-
-    return () => clearInterval(timer)
   }
 })

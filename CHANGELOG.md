@@ -27,6 +27,8 @@ for commit messages.
   The window gets the report from the plugin's `main`, which runs the same `executeGlmQuota` as the tool, over an
   Ipc. Built with Vite into one CommonJS file; `vite`, `vite-plugin-solid`, `solid-js` and `@opencode/plugin` are
   development dependencies for that, and the published package ships only `dist/`.
+  The main process keeps the meter once for all windows: every 2 minutes it asks for the quota and the Credits Pack of
+  the key in use (two requests, not the full report of every key) and pushes the line to the windows over the Ipc.
   The colour of the meter follows the window with the least left: the week counts once it is nearly used up (yellow at
   20 % left, red at 5 %).
 

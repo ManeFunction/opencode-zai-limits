@@ -164,7 +164,8 @@ OpenCode Desktop), and one plugin entry loads all of them.
 
 - The 5-hour window on the Coding Plan is *rolling*: credits come back 5 hours after each consumption, so right after
   the nominal reset the meter may still show 1% until the last old usage ages out.
-- The meter polls a monitoring endpoint every 2 minutes per OpenCode TUI process, and `/zai-limits` makes three
+- The meter polls a monitoring endpoint every 2 minutes per OpenCode TUI process; in OpenCode Desktop the main
+  process polls once for all windows (the quota, plus the Credits Pack on `api.z.ai`, of the key in use). And `/zai-limits` makes three
   requests per stored key when you open or refresh it, and a fourth for the Credits Pack on `api.z.ai`. All of them are plain GETs, so neither consumes credits or tokens.
 - The monitor endpoints are not documented by Z.ai. They are the same ones the official console and plugins use, but
   they may change without notice.
@@ -199,8 +200,9 @@ without the SDK and its ~180 MB dependency tree.
 The desktop part (`src/gui.tsx`) is the `./gui-experimental` export of the package. OpenCode Desktop loads it in
 every window and in its main process. A window can neither read the credential store nor open a connection, so
 the plugin's code in the main process reads the keys and calls the monitoring API with the same `executeGlmQuota`
-as the tool, and the window asks it for the report over an Ipc. The meter is read from the quota table of the
-first key in that report. The bundle is built with Vite and the preset from `@opencode/plugin/gui/vite` into one
+as the tool, and the window asks it for the report over an Ipc. The meter is kept by the main process too, once for
+all windows: every 2 minutes, once a window shows it, it asks for the quota and the Credits Pack of the key in use
+(two requests) and pushes the line to every window as the Ipc's state; opening the report refreshes it as well. The bundle is built with Vite and the preset from `@opencode/plugin/gui/vite` into one
 CommonJS file; the app supplies `solid-js`, `effect` and `@opencode/plugin/gui` at runtime. The API is experimental
 and may change between releases.
 
@@ -226,7 +228,7 @@ published package ships only `dist/`. Their trees bring advisories into the deve
 |---|---|
 | `src/index.ts` | server part: the `opencode-zai-limits` tool and `executeGlmQuota` (fetch + report) |
 | `src/quota.ts` | `parseQuota`: the quota response as a typed snapshot (5h, weekly, MCP) |
-| `src/report/` | the Markdown report, a pure function of already-fetched data |
+| `src/report/` | the Markdown report and the desktop meter line, pure functions of already-fetched data |
 | `src/tui.tsx` | TUI part: the footer meter and the `/zai-limits` dialog (Solid JSX, compiled to `dist/tui.js`) |
 | `src/tui-support.ts` | the one module `tui.tsx` imports from `dist/` |
 | `src/gui.tsx` | desktop part: the meter and the `/zai-limits` dialog in OpenCode Desktop (Solid JSX, bundled to `dist/gui-experimental.cjs`) |
