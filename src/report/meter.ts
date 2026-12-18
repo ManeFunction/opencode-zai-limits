@@ -10,7 +10,6 @@
  * show, so the two cannot disagree.
  */
 
-import { API_TIME_ZONE } from '../quota.js';
 import type { CreditsPack, Quota, QuotaWindow } from '../quota.js';
 import { formatDuration, timeUntil } from '../utils/duration.js';
 
@@ -31,14 +30,9 @@ function windowPart(window: QuotaWindow | null, now: number, whole?: string): st
 
 /** `Pack 5.2% (17 Feb)`: the share used and the local day the pack in use expires; null without both. */
 function packPart(pack: CreditsPack | null): string | null {
-  if (!pack) return null;
-  const fromAmounts = pack.balance !== null && pack.magnitude ? 100 * (1 - pack.balance / pack.magnitude) : null;
-  const used = pack.remainingPercent !== null ? 100 - pack.remainingPercent : fromAmounts;
-  if (used === null || !pack.expiresAt) return null;
-  // Z.ai writes `yyyy-MM-dd HH:mm:ss` in UTC+8, without a zone.
-  const expires = new Date(`${pack.expiresAt.replace(' ', 'T')}${API_TIME_ZONE}`);
-  if (Number.isNaN(expires.getTime())) return null;
-  return `Pack ${used.toFixed(1)}% (${expires.getDate()} ${MONTHS[expires.getMonth()]})`;
+  if (pack?.usedPercent == null || pack.expiresAt === null) return null;
+  const expires = new Date(pack.expiresAt);
+  return `Pack ${pack.usedPercent.toFixed(1)}% (${expires.getDate()} ${MONTHS[expires.getMonth()]})`;
 }
 
 /**

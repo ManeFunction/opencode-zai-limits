@@ -15,7 +15,6 @@ import {
 } from '../utils/markdown-constants.js';
 import { formatClock, formatDuration, timeUntil } from '../utils/duration.js';
 import { asNumber } from '../quota.js';
-import { API_TIME_ZONE } from '../quota.js';
 import type { CreditsPack } from '../quota.js';
 import type { Quota, QuotaWindow } from '../quota.js';
 import type { Credentials } from '../utils/credentials.js';
@@ -27,10 +26,9 @@ export type UsageSection = { data: Record<string, unknown> | null } | { failed: 
 
 export type ReportCredentials = Pick<Credentials, 'platform' | 'label' | 'source'>;
 
-/** An instant the API wrote in `API_TIME_ZONE`, as `yyyy-MM-dd HH:mm` in the local time; null when it is not a date. */
-function localTime(apiTime: string): string | null {
-  const date = new Date(`${apiTime.replace(' ', 'T')}${API_TIME_ZONE}`);
-  if (Number.isNaN(date.getTime())) return null;
+/** An instant as `yyyy-MM-dd HH:mm` in the local time. */
+function localTime(timestamp: number): string {
+  const date = new Date(timestamp);
   const pad = (value: number): string => String(value).padStart(2, '0');
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
@@ -257,11 +255,6 @@ function formatCreditsPack(section: CreditsPackSection): string {
   if (!pack) return '';
   const left = pack.balance === null ? '—' : formatNumber(pack.balance);
   const of = pack.magnitude === null ? '' : ` / ${formatNumber(pack.magnitude)}`;
-  // The share used, as the Usage column of the plan's windows. The API gives the share left;
-  // without it, the amounts decide.
-  const fromAmounts =
-    pack.balance !== null && pack.magnitude ? 100 * (1 - pack.balance / pack.magnitude) : null;
-  const used = pack.remainingPercent !== null ? 100 - pack.remainingPercent : fromAmounts;
   // `(2 packs, 1 unused)`; only the counts the API sent, and no brackets without any.
   const counts = [
     ...(pack.packs === null ? [] : [`${formatNumber(pack.packs)} pack${pack.packs === 1 ? '' : 's'}`]),
@@ -272,8 +265,8 @@ function formatCreditsPack(section: CreditsPackSection): string {
     [
       `${ROW_BULLET} Credits Pack${suffix}`,
       `**${left}${of}**`,
-      used === null ? '—' : `${used.toFixed(1)}%`,
-      (pack.expiresAt && localTime(pack.expiresAt)) ?? '—'
+      pack.usedPercent === null ? '—' : `${pack.usedPercent.toFixed(1)}%`,
+      pack.expiresAt === null ? '—' : localTime(pack.expiresAt)
     ]
   ])}`;
 }
