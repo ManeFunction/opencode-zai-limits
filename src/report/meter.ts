@@ -1,51 +1,71 @@
 /**
- * The desktop meter line, built from the parsed quota and Credits Pack.
+ * The meter line, the same in the terminal footer and the desktop strip.
  *
- * `z.ai | 1h 55m : 27% | 4d 2h : 66% | Pack 5.2% (17 Feb)`
+ * `z.ai | 3h 33m : 45% | 2d : 20%`
+ * - 1st segment (5h window): time to reset + used %; hidden while the window
+ *   has not started (nothing used), e.g. `z.ai | 2d : 20%`
+ * - 2nd segment (weekly window): time left + used %; days only once a day or
+ *   more is left, hours and minutes under a day
+ * - Nothing used in either window: `z.ai | full`
+ * Percentages are USED, the same figure as the report's Usage column.
  *
- * Pure, like the report: the main process of the desktop part fetches the
- * quota and the pack of the key OpenCode is using and builds the line here,
- * so the meter needs two requests instead of the whole report of every key.
- * It reads the same fields the report's Quota Usage and Credits Pack tables
- * show, so the two cannot disagree.
+ * The tone follows the 5-hour credits left: `ok` above 50 %, `warn` above
+ * 20 %, `low` below; `none` (dimmed) when there is no 5-hour window or no
+ * figures. Each surface maps the tone to its colours.
+ *
+ * Pure, like the report: `readMeter` (../meter.ts) fetches, this formats.
  */
 
-import type { CreditsPack, Quota, QuotaWindow } from '../quota.js';
+import type { Quota, QuotaWindow } from '../quota.js';
 import { formatDuration, timeUntil } from '../utils/duration.js';
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
+export type MeterTone = 'ok' | 'warn' | 'low' | 'none';
 
-/**
- * One window: `1h 55m : 27%`. A window that has just been reset has nothing
- * used and no reset time yet: the 5-hour one is whole then and says so
- * (`5h : 0%`); any other shows its share alone.
- */
-function windowPart(window: QuotaWindow | null, now: number, whole?: string): string | null {
-  if (window?.percentage == null) return null;
-  const share = `${Math.round(window.percentage)}%`;
-  const left = timeUntil(window.resetsAt, now);
-  if (left === null) return share === '0%' && whole ? `${whole} : ${share}` : share;
-  return `${formatDuration(left)} : ${share}`;
+/** What a meter shows: its text, and the tone it is drawn in. */
+export interface MeterLine {
+  text: string;
+  tone: MeterTone;
 }
 
-/** `Pack 5.2% (17 Feb)`: the share used and the local day the pack in use expires; null without both. */
-function packPart(pack: CreditsPack | null): string | null {
-  if (pack?.usedPercent == null || pack.expiresAt === null) return null;
-  const expires = new Date(pack.expiresAt);
-  return `Pack ${pack.usedPercent.toFixed(1)}% (${expires.getDate()} ${MONTHS[expires.getMonth()]})`;
+function usedPct(window: QuotaWindow | null): number | null {
+  if (!window || window.percentage === null) return null;
+  return Math.max(0, Math.min(100, window.percentage));
+}
+
+function toneOf(used5h: number | null): MeterTone {
+  if (used5h === null) return 'none';
+  const left = 100 - used5h;
+  return left > 50 ? 'ok' : left > 20 ? 'warn' : 'low';
+}
+
+/** `3h 33m : 45%`, or the share alone without a reset time. */
+function segment(used: number, window: QuotaWindow | null, now: number, style: 'full' | 'short'): string {
+  const left = timeUntil(window?.resetsAt, now);
+  const share = `${Math.round(used)}%`;
+  return left === null ? share : `${formatDuration(left, style)} : ${share}`;
 }
 
 /**
- * The meter line, or null when the quota has neither the 5-hour nor the weekly window.
+ * The meter line of a quota.
  * @param quota - The parsed `quota/limit` answer of the key OpenCode is using
- * @param pack - Its Credits Pack, or null when there is none or it could not be read
  * @param now - Clock for the countdowns (ms since epoch)
+ * @returns The line, or null when the quota has neither the 5-hour nor the weekly window
  */
-export function formatDesktopMeter(quota: Quota, pack: CreditsPack | null, now: number = Date.now()): string | null {
-  const parts = [windowPart(quota.fiveHour, now, '5h'), windowPart(quota.weekly, now)].filter(
-    (part): part is string => part !== null
-  );
-  if (parts.length === 0) return null;
-  const extra = packPart(pack);
-  return `z.ai | ${[...parts, ...(extra ? [extra] : [])].join(' | ')}`;
+export function formatMeter(quota: Quota, now: number = Date.now()): MeterLine | null {
+  const u5 = usedPct(quota.fiveHour);
+  const uw = usedPct(quota.weekly);
+  if (u5 === null && uw === null) return null;
+  const tone = toneOf(u5);
+  // Nothing used in any known window: no countdowns to show.
+  if ((u5 ?? 0) <= 0 && (uw ?? 0) <= 0) return { text: 'z.ai | full', tone };
+  const parts = [
+    ...(u5 !== null && u5 > 0 ? [segment(u5, quota.fiveHour, now, 'full')] : []),
+    ...(uw !== null ? [segment(uw, quota.weekly, now, 'short')] : [])
+  ];
+  return { text: `z.ai | ${parts.join(' | ')}`, tone };
+}
+
+/** A meter that has no figures to show, and says why: `z.ai | key rejected — run /connect`. */
+export function meterProblem(problem: string, tone: MeterTone): MeterLine {
+  return { text: `z.ai | ${problem}`, tone };
 }

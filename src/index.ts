@@ -18,8 +18,8 @@
  * - `options: { codemode: true }` also exposes the tool to Code Mode.
  * - Credential discovery lives in `utils/credentials.ts` and reads the
  *   OpenCode v2 SQLite store (opencode.db) first, then auth.json, then env.
- *   Every distinct key found gets a part in the report; the TUI's footer
- *   meter follows the first one, the key OpenCode is using.
+ *   Every distinct key found gets a part in the report; the meter
+ *   (`meter.ts`) follows the first one, the key OpenCode is using.
  */
 
 import { getEndpoints } from './api/endpoints.js';
@@ -31,7 +31,6 @@ import { parseCreditsPack, parseQuota } from './quota.js';
 import type { CreditsPack } from './quota.js';
 import type { Quota } from './quota.js';
 import { formatKeySummary, formatRejectedKeys, formatReport } from './report/format.js';
-import { formatDesktopMeter } from './report/meter.js';
 import type { CreditsPackSection, KeySummary, UsageSection } from './report/format.js';
 import type { Credentials, StoreProblem } from './utils/credentials.js';
 import { readCredentials } from './utils/credentials.js';
@@ -229,55 +228,6 @@ async function formatUsage(credentials: Credentials[], detailed: boolean): Promi
     ...listed.map((key) => `${keyHeading(key.credentials)}\n\n${key.report}`),
     ...(accepted.length > 0 ? note : [])
   ].join('\n\n');
-}
-
-/**
- * What the desktop meter shows: its line, or, when there is none, a short
- * problem. `transient` marks a failure the next refresh may not repeat
- * (timeout, 5xx, rate limit): the caller keeps the last line then.
- */
-export interface MeterReading {
-  meter: string | null;
-  problem: string | null;
-  transient: boolean;
-}
-
-/**
- * Read the desktop meter: the quota and the Credits Pack of the key OpenCode
- * is using, two requests, instead of the full report of every key (four
- * requests per key). The report stays one click away for the rest.
- * @returns The meter line, or why there is none
- */
-export async function readMeter(): Promise<MeterReading> {
-  const { keys, problem } = await readCredentials();
-  const key = keys[0];
-  if (!key) {
-    return {
-      meter: null,
-      problem: problem ? 'cannot read the key store — open /zai-limits' : 'no key — run /connect',
-      transient: false
-    };
-  }
-  const endpoints = getEndpoints(key.platform);
-  const [quotaResult, packResult] = await Promise.allSettled([
-    queryEndpoint(endpoints, key.token, 'quotaLimit'),
-    endpoints.creditsPack
-      ? queryEndpoint(endpoints, key.token, 'creditsPack').then((response) => parseCreditsPack(response.data))
-      : Promise.resolve<CreditsPack | null>(null)
-  ]);
-  if (quotaResult.status === 'rejected') {
-    // A rejected key or a denied account will not fix itself; anything else may.
-    const kind = errorKind(quotaResult.reason);
-    if (kind === 'auth') return { meter: null, problem: 'key rejected — run /connect', transient: false };
-    if (kind === 'forbidden') return { meter: null, problem: 'access denied — open /zai-limits', transient: false };
-    return { meter: null, problem: 'usage unavailable', transient: true };
-  }
-  const meter = formatDesktopMeter(
-    parseQuota(quotaResult.value.data),
-    // A pack that cannot be read costs its segment, never the meter.
-    packResult.status === 'fulfilled' ? packResult.value : null
-  );
-  return { meter, problem: meter ? null : 'no quota data', transient: false };
 }
 
 // ============================================================================

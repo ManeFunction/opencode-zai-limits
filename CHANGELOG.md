@@ -11,9 +11,7 @@ for commit messages.
 ### Added
 - **Credits Pack**: when the account has one, the report shows the credits left of the packs bought on top of the plan and
   the share of it that is used and when the pack in use expires (with several packs: their total and the earliest
-  expiry), and the desktop meter adds a `Pack` segment. After a reset the 5-hour window of the meter reads `5h : 0%`
-  until something is used in it.
-  Z.ai writes its times in UTC+8; the report shows them in the local time. One more request, to
+  expiry). Z.ai writes its times in UTC+8; the report shows them in the local time. One more request, to
   `api/biz/boosterPack/usage/remaining`, which answers to the API key. It is not made on the China platform, where the
   endpoint was not verified. A pack that cannot be read costs one row, never the report.
 - Several keys: when more than one Z.AI/Zhipu key is stored (`opencode.db`, `auth.json` or the environment), `/zai-limits`
@@ -29,10 +27,12 @@ for commit messages.
   development dependencies for that, and the published package ships only `dist/`. The OpenCode SDK is not one of
   them: the slice of its GUI API in use is declared in `types/`, its Vite preset written out in `vite.config.ts`, so
   `npm audit` stays at 0.
-  The main process keeps the meter once for all windows: every 2 minutes it asks for the quota and the Credits Pack of
-  the key in use (two requests, not the full report of every key) and pushes the line to the windows over the Ipc.
-  The colour of the meter follows the window with the least left: the week counts once it is nearly used up (yellow at
-  20 % left, red at 5 %).
+  The main process keeps the meter once for all windows: every 2 minutes it asks for the quota of the key in use (one
+  request, not the full report of every key) and pushes the line to the windows over the Ipc. The line and its colour
+  are the terminal footer's, word for word: both read the meter with one `readMeter` (`src/meter.ts`).
+- When the meter has no figures it says why, in the terminal as on the desktop: `key rejected — run /connect`,
+  `no key — run /connect`, `cannot read the key store — open /zai-limits`, `access denied — open /zai-limits`. The
+  terminal footer used to stay empty without a key or with an unreadable `opencode.db`.
 
 ### Fixed
 - A key the API rejects inside an HTTP 200 envelope (`code: 1000`, `msg: "身份验证失败。"`, authentication failed) is reported as

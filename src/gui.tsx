@@ -3,7 +3,8 @@
  *
  * For OpenCode Desktop, which does not load the TUI part:
  * - A credit meter in the strip at the bottom of every window (`window.bottom`),
- *   the line the terminal UI shows in its footers. Click opens the report.
+ *   the same line, in the same colours, as the terminal footer. Click opens
+ *   the report.
  * - The `/zai-limits` command (also in the command palette): the report of
  *   every stored key in a dialog, drawn like the terminal dialog, with real
  *   tables. No agent, no model call.
@@ -16,11 +17,10 @@
  * (`report/markdown.ts`), so none of them can read the report differently.
  *
  * The meter is kept by `main`, once for all windows: every two minutes it
- * asks for the quota and the Credits Pack of the key OpenCode is using (two
- * requests, `readMeter`) and pushes the line to every window as the Ipc's
- * state. Windows keep no timer of their own. The line is built from the same
- * parsed quota as the report's tables (`report/meter.ts`), so the two cannot
- * disagree; opening or refreshing the report refreshes the meter as well.
+ * asks for the quota of the key OpenCode is using (one request, `readMeter`,
+ * the terminal footer's reading too) and pushes the line to every window as
+ * the Ipc's state. Windows keep no timer of their own. Opening or refreshing
+ * the report refreshes the meter as well.
  *
  * Built by `vite build` into one CommonJS file (vite.config.ts), as OpenCode
  * Desktop requires. Its types for `@opencode/plugin/gui` are a local copy of
@@ -32,14 +32,18 @@ import { Command, Ipc, Plugin, Slot } from '@opencode/plugin/gui'
 import type { Context } from '@opencode/plugin/gui'
 import { createSignal, For, Show } from 'solid-js'
 import type { JSX } from 'solid-js'
-import { executeGlmQuota, readMeter } from './index.js'
+import { executeGlmQuota } from './index.js'
+import { nextMeterLine, readMeter } from './meter.js'
+import type { MeterLine, MeterTone } from './report/meter.js'
 import { parseReport } from './report/markdown.js'
 import type { Block, TableColumn } from './report/markdown.js'
 
 const REFRESH_MS = 2 * 60 * 1000
 
-/** What every window's meter shows: the line, or a short problem when there is none. */
-const MeterState = Schema.Struct({ meter: Schema.NullOr(Schema.String), problem: Schema.NullOr(Schema.String) })
+const TONES = ['ok', 'warn', 'low', 'none'] as const satisfies readonly MeterTone[]
+
+/** What every window's meter shows: the line and its tone, or null before the first reading. */
+const MeterState = Schema.NullOr(Schema.Struct({ text: Schema.String, tone: Schema.Literals(TONES) }))
 type MeterState = typeof MeterState.Type
 
 /**
@@ -54,24 +58,11 @@ const Report = Ipc.define({
   }
 })
 
-/**
- * The colour of the meter: the window in the worst state decides. The
- * terminal footer looks at the 5-hour credits only. Here the week counts
- * too, but only once it is nearly used up: half a week left is no warning.
- */
-function colorOf(meter: string): string {
-  // The first segment is the 5-hour window; the others are the week and anything the plan adds.
-  const tones = [...meter.matchAll(/(\d+)%/g)].map((match, index) => {
-    const left = 100 - Number(match[1])
-    const [yellow, red] = index === 0 ? [50, 20] : [20, 5]
-    return left > yellow ? 0 : left > red ? 1 : 2
-  })
-  return ['#22c55e', '#eab308', '#ef4444'][tones.length === 0 ? 0 : Math.max(...tones)]
-}
+/** The terminal footer's colours; `none` is the strip's own text colour, dimmed. */
+const TONE_COLORS: Record<MeterTone, string> = { ok: '#22c55e', warn: '#eab308', low: '#ef4444', none: 'inherit' }
 
 function Meter(props: { state: MeterState | undefined; open: () => void }) {
-  const meter = () => props.state?.meter ?? null
-  const problem = () => props.state?.problem ?? null
+  const line = () => props.state ?? null
   return (
     <button
       type="button"
@@ -82,14 +73,14 @@ function Meter(props: { state: MeterState | undefined; open: () => void }) {
         padding: '0 10px',
         border: 'none',
         background: 'transparent',
-        color: meter() ? colorOf(meter()!) : 'inherit',
-        opacity: meter() ? '1' : '0.6',
+        color: TONE_COLORS[line()?.tone ?? 'none'],
+        opacity: (line()?.tone ?? 'none') === 'none' ? '0.6' : '1',
         cursor: 'pointer',
         'white-space': 'nowrap'
       }}
       onClick={() => props.open()}
     >
-      {meter() ?? (problem() ? `z.ai ⚠️ ${problem()}` : 'z.ai …')}
+      {line()?.text ?? 'z.ai …'}
     </button>
   )
 }
@@ -221,19 +212,16 @@ function ReportDialog(props: { ctx: Context; close: () => void }) {
 
 export default Plugin.define({
   main(ctx) {
-    let state: MeterState = { meter: null, problem: null }
+    let state: MeterLine | null = null
     let running: Promise<void> | null = null
     let timer: ReturnType<typeof setInterval> | undefined
     /** Reads the meter once; a refresh that already runs is joined, not started again. */
     const refresh = (): Promise<void> =>
       (running ??= readMeter()
         .then((reading) => {
-          // A transient failure keeps the last line: the next tick may succeed.
-          if (reading.transient && state.meter) return
-          state = { meter: reading.meter, problem: reading.problem }
+          state = nextMeterLine(state, reading)
           provider.changed()
         })
-        .catch(() => undefined)
         .finally(() => {
           running = null
         }))

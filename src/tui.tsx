@@ -6,14 +6,9 @@
  *   a z.ai / Zhipu model is selected (reacts to model switches)
  * - home.footer.status = the home screen footer (always, when data is available)
  *
- * Format: `z.ai | 3h 33m : 45% | 2d : 20%`
- * - 1st segment (5h window): time to reset + used %; hidden while the window
- *   has not started (nothing used), e.g. `z.ai | 2d : 20%`
- * - 2nd segment (weekly window): always time left + used %; days when
- *   >= 24h, hours+minutes under a day
- * - Both windows unused: `z.ai | full`
- * Percentages are USED, the same figure as the /zai-limits "Usage" column.
- * The color follows the remaining 5h credits: green > 50 / yellow > 20 / red.
+ * The line and its tone come from `readMeter` (src/meter.ts, format in
+ * src/report/meter.ts), the same reading as the desktop strip:
+ * `z.ai | 3h 33m : 45% | 2d : 20%`, coloured by the 5-hour credits left.
  *
  * Also registers the `/zai-limits` slash command (and a command-palette
  * entry). It runs right here in the TUI: it builds the same Markdown report as
@@ -34,29 +29,16 @@
  *   local .tsx TUI parts at load time, but its transform skips node_modules —
  *   and an npm-installed plugin lives there — so the published package ships
  *   the compiled file, not this source.
- * - Reuses the audited server-part modules for credentials (opencode.db via
- *   readonly sqlite3 CLI) and the HTTPS client (fixed api.z.ai hosts only).
- * - The raw quota response is read through `parseQuota` (src/quota.ts), the
- *   same model the report uses, so the two cannot disagree on the windows.
+ * - Reuses the audited server-part modules for credentials (opencode.db, read
+ *   only) and the HTTPS client (fixed api.z.ai hosts only).
  */
 
 import { createSignal, For, Show } from 'solid-js'
 // Namespace import on purpose: a missing named export would fail the whole
 // module (and take the meter down with it); here it is just undefined.
 import * as opentui from '@opentui/solid'
-import {
-  detectPlatform,
-  errorKind,
-  executeGlmQuota,
-  formatDuration,
-  getCredentials,
-  getEndpoints,
-  parseQuota,
-  parseReport,
-  queryEndpoint,
-  timeUntil,
-} from '../dist/tui-support.js'
-import type { Block, Quota, QuotaWindow } from '../dist/tui-support.js'
+import { detectPlatform, executeGlmQuota, nextMeterLine, parseReport, readMeter } from '../dist/tui-support.js'
+import type { Block, MeterLine, MeterTone } from '../dist/tui-support.js'
 
 // ============================================================================
 // HOST API SHAPES
@@ -94,32 +76,10 @@ interface ScrollBox {
   scrollHeight: number
 }
 
-/** What the footer shows: a quota snapshot, or a rejected key. */
-type MeterState = { authFailed: false; quota: Quota } | { authFailed: true }
-
 const REFRESH_MS = 2 * 60 * 1000
 
-const GREEN = '#22c55e'
-const YELLOW = '#eab308'
-const RED = '#ef4444'
 const DIM = '#808080'
-
-function usedPct(window: QuotaWindow | null | undefined): number | null {
-  if (!window || window.percentage === null) return null
-  return Math.max(0, Math.min(100, window.percentage))
-}
-
-function remainingPct(window: QuotaWindow | null | undefined): number | null {
-  const used = usedPct(window)
-  return used === null ? null : 100 - used
-}
-
-function colorFor(pct: number | null): string {
-  if (pct === null) return DIM
-  if (pct > 50) return GREEN
-  if (pct > 20) return YELLOW
-  return RED
-}
+const TONE_COLORS: Record<MeterTone, string> = { ok: '#22c55e', warn: '#eab308', low: '#ef4444', none: DIM }
 
 // ============================================================================
 // /zai-limits REPORT DIALOG
@@ -279,76 +239,28 @@ export default {
   async setup(context: TuiContext) {
     // Solid signal so every refresh repaints the footer (stays live in long
     // sessions). 'solid-js' is mapped to OpenCode's own runtime for plugins.
-    const [data, setData] = createSignal<MeterState | null>(null)
+    const [line, setLine] = createSignal<MeterLine | null>(null)
 
-    const refresh = async () => {
-      try {
-        const creds = await getCredentials()
-        if (!creds) return
-        const endpoints = getEndpoints(creds.platform)
-        const res = await queryEndpoint(endpoints, creds.token, 'quotaLimit')
-        setData({ authFailed: false, quota: parseQuota(res.data) })
-      } catch (error) {
-        // A rejected key will not fix itself: say so instead of showing the
-        // last numbers forever. Anything else (timeout, 5xx) is transient —
-        // keep the last good data until the next tick.
-        const kind = errorKind(error)
-        if (kind === 'auth' || kind === 'forbidden') setData({ authFailed: true })
-      }
-    }
+    // readMeter never throws; a transient failure keeps the last line.
+    const refresh = async () => setLine(nextMeterLine(line(), await readMeter()))
 
     await refresh()
     const timer = setInterval(refresh, REFRESH_MS)
     if (timer.unref) timer.unref()
 
-    const statusText = (d: MeterState | null): string | null => {
-      if (!d) return null
-      if (d.authFailed) return 'z.ai | key rejected — run /connect'
-      const { fiveHour, weekly } = d.quota
-      const u5 = usedPct(fiveHour)
-      const uw = usedPct(weekly)
-      if (u5 === null && uw === null) return null
-      // Nothing used in any known window: no countdowns to show.
-      if ((u5 ?? 0) <= 0 && (uw ?? 0) <= 0) return 'z.ai | full'
-      const parts: string[] = []
-
-      // 5h window: "3h 33m : 45%" (used); hidden while the window has not
-      // started (nothing used yet)
-      if (u5 !== null && u5 > 0) {
-        const left = timeUntil(fiveHour?.resetsAt)
-        if (left !== null) {
-          parts.push(`${formatDuration(left)} : ${Math.round(u5)}%`)
-        } else {
-          parts.push(`${Math.round(u5)}%`)
-        }
-      }
-
-      // Weekly window: always time left + used %, days first under-a-day falls back to h/m
-      if (uw !== null) {
-        const left = timeUntil(weekly?.resetsAt)
-        const t = left === null ? null : formatDuration(left, 'short')
-        parts.push(t ? `${t} : ${Math.round(uw)}%` : `${Math.round(uw)}%`)
-      }
-
-      if (parts.length === 0) return null
-      return `z.ai | ${parts.join(' | ')}`
-    }
-
     const renderFooter = (gateOnModel: boolean, sessionID?: string) => {
-      // Reading context.ui.model.current() and the data() signal inside render
+      // Reading context.ui.model.current() and the line() signal inside render
       // makes this repaint on model switches AND every 2-min refresh.
       // The prompt footer is also mounted on the home screen, where the
       // home.footer slot already draws the meter — render it there only
       // inside a real session (sessionID present) to avoid a duplicate.
       const model = gateOnModel ? context.ui.model.current() : null
-      const d = data()
+      const current = line()
       if (gateOnModel && (!sessionID || detectPlatform(String(model?.providerID ?? '')) === null)) {
         return <text> </text>
       }
-      const txt = statusText(d)
-      if (!d || !txt) return <text> </text>
-      const fg = d.authFailed ? RED : colorFor(remainingPct(d.quota.fiveHour))
-      return <text fg={fg}>{txt}</text>
+      if (!current) return <text> </text>
+      return <text fg={TONE_COLORS[current.tone]}>{current.text}</text>
     }
 
     context.ui.slot({

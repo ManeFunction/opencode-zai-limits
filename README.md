@@ -34,9 +34,7 @@ command talk to a plain monitoring endpoint, so they never burn the credits they
   in the composer's `/` menu and in the command palette, opening the report in a dialog drawn like the terminal
   one, with real tables. OpenCode Desktop does
   not load the terminal part, so this is a part of its own (`./gui-experimental`).
-  The colour of the meter follows the window with the least left: the 5-hour credits as in the terminal (green above
-  50 %, yellow above 20 %), and the week once it is nearly used up (yellow at 20 % left, red at 5 %). Right after
-  a reset the 5-hour window reads `5h : 0%`, until something is used in it.
+  Its meter is the terminal's line, word for word and in the same colours: both come from one reading.
 - **Credits Pack** (where the account has one): the credits left of the packs bought on top of the plan, the share
   of them that is used, and when the pack in use expires (Z.ai writes its times in UTC+8; the report shows them in
   yours). With several packs the row shows their total and the earliest expiry, that of the pack in
@@ -109,7 +107,9 @@ OpenCode Desktop), and one plugin entry loads all of them.
   to reset, percentage used), the second is the weekly one (days when ≥ 24h, hours and minutes under a day; always shown,
   even when unused). The 5-hour segment is hidden while that window has not started
   (`z.ai | 2d : 20%`), and the line reads `z.ai | full` when nothing is used in either window. The color still follows
-  what is left of the 5h credits: green above 50%, yellow above 20%, red below.
+  what is left of the 5h credits: green above 50%, yellow above 20%, red below. When there are no figures, the line
+  says why: `z.ai | key rejected — run /connect`, `z.ai | no key — run /connect`, `z.ai | cannot read the key store —
+  open /zai-limits`, `z.ai | access denied — open /zai-limits`. A timeout or a server error keeps the last figures.
 - **`/zai-limits`** (or *GLM credit limits* in the command palette) opens the detailed report in a dialog, free, no
   model call. Scroll with `↑`/`↓` (`j`/`k`, PgUp/PgDn), `r` refreshes, `Esc` closes. The report looks like this
   (shown here as the Markdown it is built from):
@@ -165,7 +165,7 @@ OpenCode Desktop), and one plugin entry loads all of them.
 - The 5-hour window on the Coding Plan is *rolling*: credits come back 5 hours after each consumption, so right after
   the nominal reset the meter may still show 1% until the last old usage ages out.
 - The meter polls a monitoring endpoint every 2 minutes per OpenCode TUI process; in OpenCode Desktop the main
-  process polls once for all windows (the quota, plus the Credits Pack on `api.z.ai`, of the key in use). And `/zai-limits` makes three
+  process polls once for all windows (the quota of the key in use). And `/zai-limits` makes three
   requests per stored key when you open or refresh it, and a fourth for the Credits Pack on `api.z.ai`. All of them are plain GETs, so neither consumes credits or tokens.
 - The monitor endpoints are not documented by Z.ai. They are the same ones the official console and plugins use, but
   they may change without notice.
@@ -201,8 +201,8 @@ The desktop part (`src/gui.tsx`) is the `./gui-experimental` export of the packa
 every window and in its main process. A window can neither read the credential store nor open a connection, so
 the plugin's code in the main process reads the keys and calls the monitoring API with the same `executeGlmQuota`
 as the tool, and the window asks it for the report over an Ipc. The meter is kept by the main process too, once for
-all windows: every 2 minutes, once a window shows it, it asks for the quota and the Credits Pack of the key in use
-(two requests) and pushes the line to every window as the Ipc's state; opening the report refreshes it as well. The bundle is built with Vite into one
+all windows: every 2 minutes, once a window shows it, it asks for the quota of the key in use (one request, the
+same `readMeter` as the terminal footer) and pushes the line to every window as the Ipc's state; opening the report refreshes it as well. The bundle is built with Vite into one
 CommonJS file (`vite.config.ts`, the SDK's `gui()` preset written out); the app supplies `solid-js`, `effect` and `@opencode/plugin/gui` at runtime. The API is experimental
 and may change between releases.
 
@@ -230,7 +230,8 @@ is written out in `vite.config.ts`. `npm audit` reports 0.
 |---|---|
 | `src/index.ts` | server part: the `opencode-zai-limits` tool and `executeGlmQuota` (fetch + report) |
 | `src/quota.ts` | `parseQuota`: the quota response as a typed snapshot (5h, weekly, MCP) |
-| `src/report/` | the Markdown report and the desktop meter line, pure functions of already-fetched data |
+| `src/meter.ts` | `readMeter`: the meter of the key in use, for the terminal footer and the desktop strip |
+| `src/report/` | the Markdown report and the meter line, pure functions of already-fetched data |
 | `src/tui.tsx` | TUI part: the footer meter and the `/zai-limits` dialog (Solid JSX, compiled to `dist/tui.js`) |
 | `src/tui-support.ts` | the one module `tui.tsx` imports from `dist/` |
 | `src/gui.tsx` | desktop part: the meter and the `/zai-limits` dialog in OpenCode Desktop (Solid JSX, bundled to `dist/gui-experimental.cjs`) |

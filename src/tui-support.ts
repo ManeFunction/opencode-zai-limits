@@ -6,13 +6,9 @@
  */
 
 export { executeGlmQuota } from './index.js';
-export { getCredentials } from './utils/credentials.js';
+export { nextMeterLine, readMeter } from './meter.js';
+export type { MeterReading } from './meter.js';
+export type { MeterLine, MeterTone } from './report/meter.js';
 export { detectPlatform } from './api/platforms.js';
-export { getEndpoints } from './api/endpoints.js';
-export { queryEndpoint } from './api/client.js';
-export { errorKind } from './utils/error-formatter.js';
-export { parseQuota } from './quota.js';
 export { parseReport } from './report/markdown.js';
 export type { Block, TableColumn } from './report/markdown.js';
-export type { Quota, QuotaWindow } from './quota.js';
-export { formatDuration, timeUntil } from './utils/duration.js';
