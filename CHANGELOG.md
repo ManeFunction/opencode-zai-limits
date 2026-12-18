@@ -8,6 +8,10 @@ for commit messages.
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-18
+
+**Multiple API keys, tokens packages and OpenCode Desktop support!**
+
 ### Added
 - **Credits Pack**: when the account has one, the report shows the credits left of the packs bought on top of the plan and
   the share of it that is used and when the pack in use expires (with several packs: their total and the earliest
