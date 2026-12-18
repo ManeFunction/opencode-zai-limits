@@ -53,7 +53,7 @@ command talk to a plain monitoring endpoint, so they never burn the credits they
   for an invalid one) is left out and named in one note. With a single key the report is unchanged, and the meter
   always follows the key OpenCode is using.
 - **Coded conservatively**: the plugin calls the same three fixed monitor endpoints with the same auth header as
-  Z.ai's own tooling; API failures (a bad key, rate limits, timeouts) are shown as such, with the key scrubbed from
+  Z.ai's own tooling, plus, on `api.z.ai`, the fixed endpoint of the Credits Pack (`api/biz/boosterPack/usage/remaining`); API failures (a bad key, rate limits, timeouts) are shown as such, with the key scrubbed from
   the message.
 
 ## Installation

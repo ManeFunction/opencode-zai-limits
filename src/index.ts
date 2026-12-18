@@ -132,7 +132,7 @@ async function queryAllUsage(credentials: Credentials, detailed: boolean): Promi
       : Promise.resolve<CreditsPack | null>(null)
   ]);
   // Without the quota response there is no report worth showing (and a bad
-  // key fails all three calls the same way): that key's part is the error,
+  // key fails all the calls the same way): that key's part is the error,
   // which leaves the other keys, if any, untouched.
   if (quotaResult.status === 'rejected') {
     return {
