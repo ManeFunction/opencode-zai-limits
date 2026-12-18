@@ -26,7 +26,7 @@ import { getEndpoints } from './api/endpoints.js';
 import { queryEndpoint } from './api/client.js';
 import type { ApiResponse } from './api/client.js';
 import { getTimeWindow, getTimeWindowQueryParams } from './utils/time-window.js';
-import { createMarkdownError, GlmReportError, summarizeError } from './utils/error-formatter.js';
+import { createMarkdownError, errorKind, GlmReportError, summarizeError } from './utils/error-formatter.js';
 import { parseCreditsPack, parseQuota } from './quota.js';
 import type { CreditsPack } from './quota.js';
 import type { Quota } from './quota.js';
@@ -146,7 +146,7 @@ async function queryAllUsage(credentials: Credentials, detailed: boolean): Promi
     return {
       credentials,
       quota: null,
-      error: summarizeError(quotaResult.reason),
+      error: { kind: errorKind(quotaResult.reason), title: summarizeError(quotaResult.reason) },
       report: toMarkdownError(quotaResult.reason)
     };
   }
@@ -267,9 +267,9 @@ export async function readMeter(): Promise<MeterReading> {
   ]);
   if (quotaResult.status === 'rejected') {
     // A rejected key or a denied account will not fix itself; anything else may.
-    const title = summarizeError(quotaResult.reason);
-    if (title.startsWith('Authentication')) return { meter: null, problem: 'key rejected — run /connect', transient: false };
-    if (title.startsWith('Access Denied')) return { meter: null, problem: 'access denied — open /zai-limits', transient: false };
+    const kind = errorKind(quotaResult.reason);
+    if (kind === 'auth') return { meter: null, problem: 'key rejected — run /connect', transient: false };
+    if (kind === 'forbidden') return { meter: null, problem: 'access denied — open /zai-limits', transient: false };
     return { meter: null, problem: 'usage unavailable', transient: true };
   }
   const meter = formatDesktopMeter(

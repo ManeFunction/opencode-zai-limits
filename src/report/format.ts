@@ -19,6 +19,7 @@ import { API_TIME_ZONE } from '../quota.js';
 import type { CreditsPack } from '../quota.js';
 import type { Quota, QuotaWindow } from '../quota.js';
 import type { Credentials } from '../utils/credentials.js';
+import type { ErrorKind } from '../utils/error-formatter.js';
 import type { TimeWindow } from '../utils/time-window.js';
 
 /** The `data` object of a usage endpoint, or why the request failed. */
@@ -42,8 +43,8 @@ export interface KeySummary {
   credentials: ReportCredentials;
   /** Parsed quota, or null when the quota request failed. */
   quota: Quota | null;
-  /** Title of the failed quota request, when `quota` is null. */
-  error: string | null;
+  /** Why the quota request failed, when `quota` is null: its kind and its one-line title. */
+  error: { kind: ErrorKind; title: string } | null;
 }
 
 export interface ReportInput {
@@ -215,7 +216,7 @@ function formatSection(section: UsageSection, render: (data: Record<string, unkn
 export function formatKeySummary(keys: KeySummary[]): string {
   const rows = keys.map(({ credentials, quota, error }) => [
     `${ROW_BULLET} ${credentials.label}`,
-    quota ? 'OK' : (error ?? 'Unavailable'),
+    quota ? 'OK' : (error?.title ?? 'Unavailable'),
     formatUsedPercent(quota?.fiveHour ?? null),
     formatUsedPercent(quota?.weekly ?? null)
   ]);
@@ -232,9 +233,9 @@ export function formatKeySummary(keys: KeySummary[]): string {
  */
 export function formatRejectedKeys(keys: KeySummary[]): string {
   const lines = keys.map(({ credentials, error }) => {
-    const reason = error ?? 'Unavailable';
+    const reason = error?.title ?? 'Unavailable';
     // Only a rejected key is fixed in OpenCode; a rate limit or a timeout is not.
-    const advice = reason.startsWith('Authentication Failed')
+    const advice = error?.kind === 'auth'
       ? ' Run `/connect` again, or remove the key.'
       : ' It is left out of this report.';
     return `- **${credentials.label}** (${credentials.source}): ${reason}.${advice}`;

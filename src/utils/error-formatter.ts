@@ -17,19 +17,38 @@ export function sanitizeToken(message: string, token?: string): string {
 }
 
 /**
+ * What went wrong, decided once where the answer is read (`api/client.ts`):
+ * - `auth`: the API does not accept the key (HTTP 401, or `code` 1000 / 401 in a 200 envelope)
+ * - `forbidden`: the key is known, the account may not do this (403)
+ * - `rate-limit`: too many requests (429)
+ * - `server`: a 5xx, or any other failure the API reported
+ * - `network`: no answer (timeout, refused connection, DNS)
+ * - `response`: an answer that is not the JSON expected
+ * Callers branch on this, never on the title or the code of the message.
+ */
+export type ErrorKind = 'auth' | 'forbidden' | 'rate-limit' | 'server' | 'network' | 'response'
+
+/**
  * An error whose message is a ready-to-show, token-sanitized Markdown block
  * (built with {@link createMarkdownError}). Callers check it with
  * `instanceof` and show `message` as is; any other error is wrapped first.
  */
 export class GlmReportError extends Error {
-  /** HTTP status of the failed request, when there was one. */
+  readonly kind: ErrorKind
+  /** The code the API answered with (HTTP status, or the `code` of an error envelope), when there was one. */
   readonly status: number | undefined
 
-  constructor(markdown: string, status?: number) {
+  constructor(markdown: string, kind: ErrorKind, status?: number) {
     super(markdown)
     this.name = 'GlmReportError'
+    this.kind = kind
     this.status = status
   }
+}
+
+/** The kind of any failure: a {@link GlmReportError}'s own, `server` for anything else. */
+export function errorKind(error: unknown): ErrorKind {
+  return error instanceof GlmReportError ? error.kind : 'server'
 }
 
 /**

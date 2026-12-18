@@ -46,6 +46,7 @@ import { createSignal, For, Show } from 'solid-js'
 import * as opentui from '@opentui/solid'
 import {
   detectPlatform,
+  errorKind,
   executeGlmQuota,
   formatDuration,
   getCredentials,
@@ -291,8 +292,8 @@ export default {
         // A rejected key will not fix itself: say so instead of showing the
         // last numbers forever. Anything else (timeout, 5xx) is transient —
         // keep the last good data until the next tick.
-        const status = (error as { status?: unknown } | null)?.status
-        if (status === 401 || status === 403) setData({ authFailed: true })
+        const kind = errorKind(error)
+        if (kind === 'auth' || kind === 'forbidden') setData({ authFailed: true })
       }
     }
 

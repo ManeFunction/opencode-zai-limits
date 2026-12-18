@@ -6,6 +6,7 @@
 import * as https from 'node:https';
 import type { Endpoints } from './endpoints.js';
 import { sanitizeToken, createMarkdownError, GlmReportError } from '../utils/error-formatter.js';
+import type { ErrorKind } from '../utils/error-formatter.js';
 
 /**
  * HTTP request timeout in milliseconds (10 seconds)
@@ -88,19 +89,27 @@ function formatNetworkError(error: NetworkError, authToken: string): GlmReportEr
     );
   }
 
-  return new GlmReportError(message);
+  return new GlmReportError(message, 'network');
+}
+
+/** Where a failure code came from: the HTTP status line, or the `code` of an error envelope in a 200 answer. */
+type CodeSource = 'http' | 'envelope';
+
+function codeLabel(source: CodeSource): string {
+  return source === 'http' ? 'Status' : 'Code';
 }
 
 function formatErrorWithDetails(
   title: string,
   baseMessage: string,
   statusCode: number,
+  source: CodeSource,
   sanitizedBody: string,
   ignoredBodies: readonly string[],
   steps: string[]
 ): string {
   const metadata: Record<string, string> = {
-    Status: String(statusCode)
+    [codeLabel(source)]: String(statusCode)
   };
 
   if (sanitizedBody && !ignoredBodies.includes(sanitizedBody)) {
@@ -112,15 +121,17 @@ function formatErrorWithDetails(
 
 /**
  * Format authentication error with Markdown message
- * @param statusCode - HTTP status code (401, 403)
+ * @param statusCode - HTTP status (401, 403) or envelope code (401, 403, 1000)
+ * @param source - Where the code came from
  * @param responseBody - Response body from API
  * @param authToken - Auth token to sanitize from error messages
  * @returns Formatted error with Markdown message
  */
-function formatAuthError(statusCode: number, responseBody: string, authToken: string): GlmReportError {
+function formatAuthError(statusCode: number, source: CodeSource, responseBody: string, authToken: string): GlmReportError {
   // Sanitize response body first to prevent token exposure
   const sanitizedBody = sanitizeToken(responseBody, authToken);
   let message = '';
+  let kind: ErrorKind = 'auth';
 
   // 401 over HTTP; 1000 in an envelope. The API answers in Chinese whatever
   // `Accept-Language` says, so the known rejection is not repeated as a detail.
@@ -129,15 +140,18 @@ function formatAuthError(statusCode: number, responseBody: string, authToken: st
       'Authentication Failed',
       'Authentication failed. Please check your credentials.',
       statusCode,
+      source,
       sanitizedBody,
       [AUTH_401_DEFAULT_BODY],
       ['Run `/connect` to re-authenticate.', 'Check if your subscription has expired.']
     );
   } else if (statusCode === 403) {
+    kind = 'forbidden';
     message = formatErrorWithDetails(
       'Access Denied',
       "Access denied. You don't have permission.",
       statusCode,
+      source,
       sanitizedBody,
       [AUTH_403_DEFAULT_BODY],
       ['Check your account permissions.', 'Try again after access is restored.']
@@ -145,32 +159,36 @@ function formatAuthError(statusCode: number, responseBody: string, authToken: st
   } else {
     message = createMarkdownError(
       'Authentication Error',
-      { Status: String(statusCode) },
+      { [codeLabel(source)]: String(statusCode) },
       sanitizedBody,
       ['Check your credentials and try again.']
     );
   }
 
-  return new GlmReportError(message, statusCode);
+  return new GlmReportError(message, kind, statusCode);
 }
 
 /**
  * Format API error with Markdown message
- * @param statusCode - HTTP status code (429, 500, etc.)
+ * @param statusCode - HTTP status (429, 500, etc.) or envelope code
+ * @param source - Where the code came from
  * @param responseBody - Response body from API
  * @param authToken - Auth token to sanitize from error messages
  * @returns Formatted error with Markdown message
  */
-function formatApiError(statusCode: number, responseBody: string, authToken: string): GlmReportError {
+function formatApiError(statusCode: number, source: CodeSource, responseBody: string, authToken: string): GlmReportError {
   // Sanitize response body first to prevent token exposure
   const sanitizedBody = sanitizeToken(responseBody, authToken);
   let message = '';
+  let kind: ErrorKind = 'server';
 
   if (statusCode === 429) {
+    kind = 'rate-limit';
     message = formatErrorWithDetails(
       'Rate Limited',
       'Too many requests. Please try again later.',
       statusCode,
+      source,
       sanitizedBody,
       [API_429_DEFAULT_BODY],
       ['Wait a moment and retry.']
@@ -180,6 +198,7 @@ function formatApiError(statusCode: number, responseBody: string, authToken: str
       'Server Error',
       'Server error. Please try again later.',
       statusCode,
+      source,
       sanitizedBody,
       API_5XX_DEFAULT_BODIES,
       ['Try again later.']
@@ -187,13 +206,13 @@ function formatApiError(statusCode: number, responseBody: string, authToken: str
   } else {
     message = createMarkdownError(
       'Request Failed',
-      { Status: String(statusCode) },
+      { [codeLabel(source)]: String(statusCode) },
       sanitizedBody,
       ['Try again.']
     );
   }
 
-  return new GlmReportError(message, statusCode);
+  return new GlmReportError(message, kind, statusCode);
 }
 
 /**
@@ -213,7 +232,7 @@ function formatParseError(responseBody: string, authToken: string): GlmReportErr
       {},
       'Invalid JSON response. The server returned malformed data.',
       ['Try again later.']
-    ));
+    ), 'response');
   }
 
   // Truncate extremely long response bodies to keep the Details section readable
@@ -227,7 +246,7 @@ function formatParseError(responseBody: string, authToken: string): GlmReportErr
     'Invalid JSON response. The server returned malformed data.',
     ['Try again later.']
   );
-  return new GlmReportError(message);
+  return new GlmReportError(message, 'response');
 }
 
 /**
@@ -270,8 +289,8 @@ function makeRequest(options: RequestOptions): Promise<ApiResponse> {
         if (statusCode !== 200) {
           reject(
             statusCode === 401 || statusCode === 403
-              ? formatAuthError(statusCode, data, options.authToken)
-              : formatApiError(statusCode, data, options.authToken)
+              ? formatAuthError(statusCode, 'http', data, options.authToken)
+              : formatApiError(statusCode, 'http', data, options.authToken)
           );
           return;
         }
@@ -295,8 +314,8 @@ function makeRequest(options: RequestOptions): Promise<ApiResponse> {
           const rejectedKey = code === ENVELOPE_AUTH_FAILED && ENVELOPE_AUTH_FAILED_MSG.test(msg);
           reject(
             code === 401 || code === 403 || rejectedKey
-              ? formatAuthError(code, rejectedKey ? '' : msg, options.authToken)
-              : formatApiError(code, msg, options.authToken)
+              ? formatAuthError(code, 'envelope', rejectedKey ? '' : msg, options.authToken)
+              : formatApiError(code, 'envelope', msg, options.authToken)
           );
           return;
         }

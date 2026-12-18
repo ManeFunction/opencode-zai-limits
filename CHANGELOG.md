@@ -37,7 +37,10 @@ for commit messages.
 ### Fixed
 - A key the API rejects inside an HTTP 200 envelope (`code: 1000`, `msg: "身份验证失败。"`, authentication failed) is reported as
   `Authentication Failed` with the `/connect` steps. It used to read as `Server Error` with "Try again later", and the
-  Chinese message was printed as it was.
+  Chinese message was printed as it was. The report labels that code `Code`, not `Status`: it is not an HTTP status.
+- The terminal footer says `key rejected — run /connect` for that envelope too; it only knew HTTP 401/403. Errors now
+  carry their kind (rejected key, access denied, rate limit, server, network, bad answer), set where the answer is
+  read, and the footer, the desktop meter and the note about rejected keys go by it instead of matching on titles.
 - When `opencode.db` exists but cannot be read (no SQLite driver and no `sqlite3` CLI, a CLI older than 3.33, or a
   locked database), the report names what is missing and how to fix it, instead of reporting no keys. Keys from
   `auth.json` or the environment still get their report, with that note below it. Outside Bun the store is now also
