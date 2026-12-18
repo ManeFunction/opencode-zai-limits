@@ -201,7 +201,7 @@ The desktop part (`src/gui.tsx`) is the `./gui-experimental` export of the packa
 every window and in its main process. A window can neither read the credential store nor open a connection, so
 the plugin's code in the main process reads the keys and calls the monitoring API with the same `executeGlmQuota`
 as the tool, and the window asks it for the report over an Ipc. The meter is kept by the main process too, once for
-all windows: every 2 minutes, once a window shows it, it asks for the quota of the key in use (one request, the
+all windows: every 2 minutes, from the first time a window shows it until the app quits, it asks for the quota of the key in use (one request, the
 same `readMeter` as the terminal footer) and pushes the line to every window as the Ipc's state; opening the report refreshes it as well. The bundle is built with Vite into one
 CommonJS file (`vite.config.ts`, the SDK's `gui()` preset written out); the app supplies `solid-js`, `effect` and `@opencode/plugin/gui` at runtime. The API is experimental
 and may change between releases.

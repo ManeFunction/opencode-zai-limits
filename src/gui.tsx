@@ -225,7 +225,11 @@ export default Plugin.define({
         .finally(() => {
           running = null
         }))
-    /** Polls only once a window has asked for the meter: no requests while no window shows it. */
+    /**
+     * Polls from the first time a window asks for the meter, until the app
+     * quits: no requests before any window shows it. The Ipc does not say
+     * when the last window stops listening, so the timer is not stopped then.
+     */
     const start = () => {
       if (timer) return
       void refresh()
