@@ -108,3 +108,54 @@ export function parseQuota(raw: unknown): Quota {
   }
   return quota;
 }
+
+/**
+ * The zone Z.ai writes its times in, as `yyyy-MM-dd HH:mm:ss` without one: that of its
+ * console, UTC+8. Seen on a pack bought at 21:40 Moscow time: the order says
+ * `02:40:31` of the next day.
+ */
+const API_TIME_ZONE = '+08:00';
+
+/** An instant the API wrote as `yyyy-MM-dd HH:mm:ss` in {@link API_TIME_ZONE}, in ms since epoch; null when it is not one. */
+function parseApiTime(value: unknown): number | null {
+  if (typeof value !== 'string' || !value) return null;
+  const time = new Date(`${value.replace(' ', 'T')}${API_TIME_ZONE}`).getTime();
+  return Number.isNaN(time) ? null : time;
+}
+
+/** A Credits Pack: credits bought on top of the plan, used once the plan's windows are exhausted. */
+export interface CreditsPack {
+  /** Credits left, as the API counts them, fractions included. */
+  balance: number | null;
+  /** Credits the pack or packs hold in total. */
+  magnitude: number | null;
+  /** Share used, 0–100, like the Usage of the plan's windows: from the share left the API sends, else from the amounts. */
+  usedPercent: number | null;
+  packs: number | null;
+  unusedPacks: number | null;
+  /** When the pack in use runs out, ms since epoch. */
+  expiresAt: number | null;
+}
+
+/**
+ * Parse the `data` of a `boosterPack/usage/remaining` answer.
+ * @param raw - The `data` object of the response
+ * @returns The pack, or null when the account has none: no data, no packs, or nothing in them
+ */
+export function parseCreditsPack(raw: unknown): CreditsPack | null {
+  const data = asRecord(raw);
+  if (!data) return null;
+  const magnitude = asNumber(data.totalMagnitude);
+  const packs = asNumber(data.packageCount);
+  if (packs === 0 || magnitude === null || magnitude === 0) return null;
+  const balance = asNumber(data.totalBalance);
+  const remaining = asNumber(data.remainingPercent);
+  return {
+    balance,
+    magnitude,
+    usedPercent: remaining !== null ? 100 - remaining : balance !== null ? 100 * (1 - balance / magnitude) : null,
+    packs,
+    unusedPacks: asNumber(data.unusedPackCount),
+    expiresAt: parseApiTime(data.nearestExpireTime)
+  };
+}

@@ -12,6 +12,8 @@ type Endpoints = {
   readonly modelUsage: string;
   readonly toolUsage: string;
   readonly quotaLimit: string;
+  /** The Credits Pack of the plan, an add-on bought on top of it. Only where the endpoint is known to answer. */
+  readonly creditsPack?: string;
 };
 
 /**
@@ -21,7 +23,8 @@ const ENDPOINTS = {
   ZAI: {
     modelUsage: 'https://api.z.ai/api/monitor/usage/model-usage',
     toolUsage: 'https://api.z.ai/api/monitor/usage/tool-usage',
-    quotaLimit: 'https://api.z.ai/api/monitor/usage/quota/limit'
+    quotaLimit: 'https://api.z.ai/api/monitor/usage/quota/limit',
+    creditsPack: 'https://api.z.ai/api/biz/boosterPack/usage/remaining'
   },
   ZHIPU: {
     modelUsage: 'https://open.bigmodel.cn/api/monitor/usage/model-usage',

@@ -8,6 +8,47 @@ for commit messages.
 
 ## [Unreleased]
 
+### Added
+- **Credits Pack**: when the account has one, the report shows the credits left of the packs bought on top of the plan and
+  the share of it that is used and when the pack in use expires (with several packs: their total and the earliest
+  expiry). Z.ai writes its times in UTC+8; the report shows them in the local time. One more request, to
+  `api/biz/boosterPack/usage/remaining`, which answers to the API key. It is not made on the China platform, where the
+  endpoint was not verified. A pack that cannot be read costs one row, never the report.
+- Several keys: when more than one Z.AI/Zhipu key is stored (`opencode.db`, `auth.json` or the environment), `/zai-limits`
+  and the `opencode-zai-limits` tool report every key: a summary table (status, 5h and weekly usage) on top, then
+  the full report for each key. A key the API rejects shows its error in its own part instead of hiding the other keys.
+  Keys the API does not accept are left out of the summary and named in one note. With a single key the report is
+  unchanged, and the footer meter still follows the key OpenCode is using.
+- **Desktop part** (`src/gui.tsx`, the `./gui-experimental` export): in OpenCode Desktop, a credit meter in the strip at
+  the bottom of every window and `/zai-limits` in the composer's `/` menu and in the command palette, opening the report in
+  a dialog drawn like the terminal one, with real tables: both read the Markdown with one parser, `src/report/markdown.ts`.
+  The window gets the report from the plugin's `main`, which runs the same `executeGlmQuota` as the tool, over an
+  Ipc. Built with Vite into one CommonJS file; `vite`, `vite-plugin-solid`, `solid-js` and `effect` are
+  development dependencies for that, and the published package ships only `dist/`. The OpenCode SDK is not one of
+  them: the slice of its GUI API in use is declared in `types/`, its Vite preset written out in `vite.config.ts`, so
+  `npm audit` stays at 0.
+  The main process keeps the meter once for all windows: every 2 minutes it asks for the quota of the key in use (one
+  request, not the full report of every key) and pushes the line to the windows over the Ipc. The line and its colour
+  are the terminal footer's, word for word: both read the meter with one `readMeter` (`src/meter.ts`).
+- When the meter has no figures it says why, in the terminal as on the desktop: `key rejected — run /connect`,
+  `no key — run /connect`, `cannot read the key store — open /zai-limits`, `access denied — open /zai-limits`. The
+  terminal footer used to stay empty without a key or with an unreadable `opencode.db`.
+
+### Fixed
+- A key the API rejects inside an HTTP 200 envelope (`code: 1000`, `msg: "身份验证失败。"`, authentication failed) is reported as
+  `Authentication Failed` with the `/connect` steps. It used to read as `Server Error` with "Try again later", and the
+  Chinese message was printed as it was. The report labels that code `Code`, not `Status`: it is not an HTTP status.
+- The terminal footer says `key rejected — run /connect` for that envelope too; it only knew HTTP 401/403. Errors now
+  carry their kind (rejected key, access denied, rate limit, server, network, bad answer), set where the answer is
+  read, and the footer, the desktop meter and the note about rejected keys go by it instead of matching on titles.
+- When `opencode.db` exists but cannot be read (no SQLite driver and no `sqlite3` CLI, a CLI older than 3.33, or a
+  locked database), the report names what is missing and how to fix it, instead of reporting no keys. Keys from
+  `auth.json` or the environment still get their report, with that note below it. Outside Bun the store is now also
+  read with Node's built-in `node:sqlite` (Node 22.13+), so OpenCode Desktop needs no `sqlite3` CLI there.
+- The Credits Pack row no longer reads `Credits Pack)` when the API leaves out the number of packs.
+- Every part of a report with several keys is headed by the name of its key. Keys the API does not accept are left out of the
+  report and named in one note, so that it is about the keys that work.
+
 ## [1.0.1] - 2026-11-18
 
 ### Fixed

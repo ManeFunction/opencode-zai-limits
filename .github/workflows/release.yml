@@ -51,6 +51,8 @@ jobs:
           test "$TAG_VERSION" = "$PKG_VERSION"
           node -e "const p = require('/tmp/pkg/package/package.json'); if (!p.exports['./tui'].endsWith('.js')) throw new Error('./tui must point at compiled JavaScript')"
           node --check /tmp/pkg/package/dist/tui.js
+          test -f /tmp/pkg/package/dist/gui-experimental.cjs
+          node --check /tmp/pkg/package/dist/gui-experimental.cjs
           # Every file dist/tui.js reaches must be inside the tarball (the checker runs
           # from the repo, where Babel is installed; the tarball has no node_modules).
           node scripts/check-tui.mjs /tmp/pkg/package/dist/tui.js

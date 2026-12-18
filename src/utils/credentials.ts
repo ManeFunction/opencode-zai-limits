@@ -1,13 +1,18 @@
 /**
  * Credential discovery module
- * Finds the Z.ai / Zhipu API key for the GLM Coding Plan.
+ * Finds the Z.ai / Zhipu API keys for the GLM Coding Plan.
  *
- * Priority order (first match wins):
+ * Sources, in this order:
  *   1. OpenCode v2 credential store (SQLite `opencode.db`, opened read-only
- *      with Bun's built-in `bun:sqlite`, or the `sqlite3` CLI outside Bun —
- *      no dependencies either way).
+ *      with Bun's built-in `bun:sqlite`, Node's built-in `node:sqlite`, or
+ *      the `sqlite3` CLI — no dependencies either way).
  *   2. OpenCode v1 `auth.json` (XDG path; legacy LOCALAPPDATA on Windows).
  *   3. Environment variables (development/testing).
+ *
+ * `readCredentials()` returns every distinct key from all three, in that
+ * order (the first is the key OpenCode is using), and says why `opencode.db`
+ * could not be read, when it exists and none of the three readers could
+ * open it.
  */
 
 import { execFile } from 'node:child_process';
@@ -38,6 +43,26 @@ export interface Credentials {
 
 /** Timeout for the sqlite3 CLI fallback. */
 const SQLITE_TIMEOUT_MS = 5000;
+
+/**
+ * Why `opencode.db` exists but could not be read. Without it the keys stored
+ * there are invisible, so the report says what is missing instead of
+ * pretending there are no keys.
+ * - `no-cli`: neither built-in driver is there and `sqlite3` is not on PATH.
+ * - `old-cli`: `sqlite3` is older than 3.33, which added `-json`.
+ * - `failed`: the CLI ran and failed (locked or damaged database, …); `detail` says how.
+ */
+export interface StoreProblem {
+  kind: 'no-cli' | 'old-cli' | 'failed';
+  dbPath: string;
+  detail: string | null;
+}
+
+/** What the credential store gave: its keys, or why it could not be read. */
+export interface StoreRead {
+  keys: Credentials[];
+  problem: StoreProblem | null;
+}
 
 /**
  * Extract API key from an auth entry (string or object).
@@ -102,42 +127,90 @@ async function queryWithBunSqlite(dbPath: string, sql: string): Promise<Credenti
   }
 }
 
+/** The slice of `node:sqlite` used here; it is newer than this project's Node types. */
+interface NodeSqliteModule {
+  DatabaseSync: new (
+    filename: string,
+    options: { readOnly: boolean }
+  ) => {
+    prepare(sql: string): { all(): unknown[] };
+    close(): void;
+  };
+}
+
 /**
- * Run a read-only query against a SQLite database: Bun's built-in driver
- * first, then the sqlite3 CLI. Resolves [] when both fail so callers can
- * fall through to other credential sources.
+ * Run a read-only query through Node's built-in SQLite driver (`node:sqlite`,
+ * without a flag since Node 22.13). This is what OpenCode Desktop's main
+ * process runs the plugin on: no Bun there, and often no `sqlite3` CLI.
+ * Returns null when the module is not there or the query fails, so the
+ * caller can fall back to the CLI.
  */
-async function querySqlite(dbPath: string, sql: string): Promise<CredentialRow[]> {
-  return (await queryWithBunSqlite(dbPath, sql)) ?? querySqliteCli(dbPath, sql);
+async function queryWithNodeSqlite(dbPath: string, sql: string): Promise<CredentialRow[] | null> {
+  try {
+    // A variable specifier keeps tsc from resolving a module its Node types do not have.
+    const specifier = 'node:sqlite';
+    const { DatabaseSync } = (await import(specifier)) as NodeSqliteModule;
+    const db = new DatabaseSync(dbPath, { readOnly: true });
+    try {
+      return db.prepare(sql).all() as CredentialRow[];
+    } finally {
+      db.close();
+    }
+  } catch {
+    return null;
+  }
+}
+
+/** Rows of a query, or why none of the readers could run it. */
+type SqliteResult = { rows: CredentialRow[] } | { problem: StoreProblem };
+
+/**
+ * Run a read-only query against a SQLite database: Bun's built-in driver,
+ * then Node's, then the sqlite3 CLI. When all of them fail, says why, so
+ * the caller can tell the user instead of showing no keys.
+ */
+async function querySqlite(dbPath: string, sql: string): Promise<SqliteResult> {
+  const rows = (await queryWithBunSqlite(dbPath, sql)) ?? (await queryWithNodeSqlite(dbPath, sql));
+  return rows ? { rows } : querySqliteCli(dbPath, sql);
 }
 
 /**
  * Run a read-only query via the sqlite3 CLI (3.33+, for `-json`) and parse
- * its output. Fallback for when the plugin code does not run under Bun.
- * Resolves [] on any failure (CLI missing, db locked/missing, invalid JSON).
+ * its output. The last resort, when no built-in driver is there.
  */
-function querySqliteCli(dbPath: string, sql: string): Promise<CredentialRow[]> {
+function querySqliteCli(dbPath: string, sql: string): Promise<SqliteResult> {
+  const problem = (kind: StoreProblem['kind'], detail: string | null = null): SqliteResult => ({
+    problem: { kind, dbPath, detail }
+  });
   return new Promise((resolve) => {
     try {
       execFile(
         'sqlite3',
         ['-readonly', '-json', dbPath, sql],
         { timeout: SQLITE_TIMEOUT_MS },
-        (error: Error | null, stdout: string) => {
-          if (error || !stdout) {
-            resolve([]);
+        (error: (Error & { code?: unknown }) | null, stdout: string, stderr: string) => {
+          if (error) {
+            if (error.code === 'ENOENT') resolve(problem('no-cli'));
+            // Before 3.33: `sqlite3: Error: unknown option: -json`.
+            else if (/unknown option/i.test(stderr) && /json/i.test(stderr)) resolve(problem('old-cli'));
+            else resolve(problem('failed', (stderr || error.message).trim().split('\n')[0] || null));
+            return;
+          }
+          // No matching rows: the CLI prints nothing at all.
+          if (!stdout.trim()) {
+            resolve({ rows: [] });
             return;
           }
           try {
             const parsed = JSON.parse(stdout) as unknown;
-            resolve(Array.isArray(parsed) ? (parsed as CredentialRow[]) : []);
+            resolve({ rows: Array.isArray(parsed) ? (parsed as CredentialRow[]) : [] });
           } catch {
-            resolve([]);
+            resolve(problem('failed', 'sqlite3 printed something that is not JSON'));
           }
         }
       );
-    } catch {
-      resolve([]);
+    } catch (error) {
+      resolve(problem('failed', error instanceof Error ? error.message : String(error)));
     }
   });
 }
@@ -149,20 +222,25 @@ function querySqliteCli(dbPath: string, sql: string): Promise<CredentialRow[]> {
  * live in the `credential` table where `value` is JSON (for example
  * {"type":"key","key":"…"}) and `integration_id` is the provider id.
  * Rows are ordered active-first, then most recently updated, so the current
- * key wins over stale or inactive copies.
- * @returns Credentials or null if not found / db unreadable
+ * key comes before stale or inactive copies.
+ * @returns One entry per usable row ([] when there is no database), or why
+ *   the database exists and could not be read
  */
-export async function getCredentialsFromOpenCodeDb(): Promise<Credentials | null> {
+export async function getCredentialsFromOpenCodeDb(): Promise<StoreRead> {
   const dbPath = path.join(opencodeDataDir(), 'opencode', 'opencode.db');
   if (!fs.existsSync(dbPath)) {
-    return null;
+    return { keys: [], problem: null };
   }
 
   const idList = CANDIDATE_PROVIDER_IDS.map((id) => `'${id.replace(/'/g, "''")}'`).join(',');
   const sql = `SELECT integration_id, label, value FROM credential WHERE integration_id IN (${idList}) ORDER BY active DESC, time_updated DESC`;
-  const rows = await querySqlite(dbPath, sql);
+  const result = await querySqlite(dbPath, sql);
+  if ('problem' in result) {
+    return { keys: [], problem: result.problem };
+  }
 
-  for (const row of rows) {
+  const keys: Credentials[] = [];
+  for (const row of result.rows) {
     try {
       if (typeof row.value !== 'string') continue;
       const token = extractKeyFromEntry(JSON.parse(row.value));
@@ -170,28 +248,29 @@ export async function getCredentialsFromOpenCodeDb(): Promise<Credentials | null
       if (token) {
         const platform = detectPlatform(providerId);
         if (platform) {
-          return {
+          keys.push({
             token,
             platform,
             source: 'opencode.db',
             label: typeof row.label === 'string' && row.label ? row.label : providerId
-          };
+          });
         }
       }
     } catch {
       // Skip malformed rows and keep probing
     }
   }
-  return null;
+  return { keys, problem: null };
 }
 
 /**
  * Read credentials from the OpenCode v1 auth.json.
  * Probes EVERY candidate path so a stale or partial file at one location
  * does not mask valid credentials at another.
- * @returns Credentials or null if not found
+ * @returns One entry per provider found, or [] if not found
  */
-export function getCredentialsFromAuthJson(): Credentials | null {
+export function getCredentialsFromAuthJson(): Credentials[] {
+  const keys: Credentials[] = [];
   for (const authPath of getAuthFilePathCandidates()) {
     if (!fs.existsSync(authPath)) continue;
     try {
@@ -204,7 +283,7 @@ export function getCredentialsFromAuthJson(): Credentials | null {
           const token = extractKeyFromEntry(entry);
           const platform = detectPlatform(providerId);
           if (token && platform) {
-            return { token, platform, source: 'auth.json', label: providerId };
+            keys.push({ token, platform, source: 'auth.json', label: providerId });
           }
         }
       }
@@ -212,29 +291,37 @@ export function getCredentialsFromAuthJson(): Credentials | null {
       // Silent fail, try next candidate / fallback method
     }
   }
-  return null;
+  return keys;
 }
 
 /**
  * Read credentials from environment variables (development/testing).
- * @returns Credentials or null if not found
+ * @returns One entry per variable set, or [] if not found
  */
-export function getCredentialsFromEnv(): Credentials | null {
+export function getCredentialsFromEnv(): Credentials[] {
+  const keys: Credentials[] = [];
   const zai = process.env.ZAI_API_KEY;
   if (zai) {
-    return { token: zai, platform: 'ZAI', source: 'environment', label: 'env:ZAI_API_KEY' };
+    keys.push({ token: zai, platform: 'ZAI', source: 'environment', label: 'env:ZAI_API_KEY' });
   }
   const zhipu = process.env.ZHIPU_API_KEY || process.env.ZHIPUAI_API_KEY;
   if (zhipu) {
-    return { token: zhipu, platform: 'ZHIPU', source: 'environment', label: 'env:ZHIPU_API_KEY' };
+    keys.push({ token: zhipu, platform: 'ZHIPU', source: 'environment', label: 'env:ZHIPU_API_KEY' });
   }
-  return null;
+  return keys;
 }
 
 /**
- * Get credentials: opencode.db → auth.json → environment.
- * @returns Credentials or null if not found anywhere
+ * Read credentials: opencode.db → auth.json → environment.
+ * Every distinct key is listed once, by the source that has it first; the
+ * first entry is the key OpenCode is using. `problem` says why opencode.db
+ * could not be read, so its keys may be missing from the list.
  */
-export async function getCredentials(): Promise<Credentials | null> {
-  return (await getCredentialsFromOpenCodeDb()) || getCredentialsFromAuthJson() || getCredentialsFromEnv();
+export async function readCredentials(): Promise<StoreRead> {
+  const store = await getCredentialsFromOpenCodeDb();
+  const keys = [...store.keys, ...getCredentialsFromAuthJson(), ...getCredentialsFromEnv()];
+  return {
+    keys: keys.filter((key, index) => keys.findIndex((other) => other.token === key.token) === index),
+    problem: store.problem
+  };
 }

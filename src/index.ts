@@ -18,18 +18,22 @@
  * - `options: { codemode: true }` also exposes the tool to Code Mode.
  * - Credential discovery lives in `utils/credentials.ts` and reads the
  *   OpenCode v2 SQLite store (opencode.db) first, then auth.json, then env.
+ *   Every distinct key found gets a part in the report; the meter
+ *   (`meter.ts`) follows the first one, the key OpenCode is using.
  */
 
 import { getEndpoints } from './api/endpoints.js';
 import { queryEndpoint } from './api/client.js';
 import type { ApiResponse } from './api/client.js';
 import { getTimeWindow, getTimeWindowQueryParams } from './utils/time-window.js';
-import { createMarkdownError, GlmReportError, summarizeError } from './utils/error-formatter.js';
-import { parseQuota } from './quota.js';
-import { formatReport } from './report/format.js';
-import type { UsageSection } from './report/format.js';
-import type { Credentials } from './utils/credentials.js';
-import { getCredentials } from './utils/credentials.js';
+import { createMarkdownError, errorKind, GlmReportError, summarizeError } from './utils/error-formatter.js';
+import { parseCreditsPack, parseQuota } from './quota.js';
+import type { CreditsPack } from './quota.js';
+import type { Quota } from './quota.js';
+import { formatKeysReport, formatReport } from './report/format.js';
+import type { CreditsPackSection, KeyReport, UsageSection } from './report/format.js';
+import type { Credentials, StoreProblem } from './utils/credentials.js';
+import { readCredentials } from './utils/credentials.js';
 
 // ============================================================================
 // CREDENTIAL ERROR
@@ -43,9 +47,62 @@ function createCredentialError(): string {
   return createMarkdownError('Credentials Not Found', {}, 'Please authenticate first.', [
     'Run `/connect` command in OpenCode TUI.',
     'Select "Z.AI Coding Plan", "Z.AI", or "Zhipu".',
-    'OpenCode v2 keeps keys in `~/.local/share/opencode/opencode.db` (table `credential`) — check there is an active Z.AI row and that the `sqlite3` CLI is available.',
+    'OpenCode v2 keeps keys in `~/.local/share/opencode/opencode.db` (table `credential`) — check there is an active Z.AI row.',
     'For development/testing, set `ZAI_API_KEY` or `ZHIPU_API_KEY`.'
   ]);
+}
+
+/** What is missing to read `opencode.db`, in one sentence. */
+function describeStoreProblem(problem: StoreProblem): string {
+  if (problem.kind === 'no-cli') {
+    return 'This process has no built-in SQLite driver (Bun, or Node 22.13+), and the `sqlite3` command-line tool is not installed or not on PATH.';
+  }
+  if (problem.kind === 'old-cli') {
+    return 'The installed `sqlite3` command-line tool is older than 3.33, which added the `-json` output this plugin reads.';
+  }
+  return `\`sqlite3\` could not read it${problem.detail ? `: ${problem.detail}` : ''}.`;
+}
+
+/** How to fix it, as steps. */
+function storeProblemSteps(problem: StoreProblem): string[] {
+  const install = [
+    'Install `sqlite3` 3.33 or newer — Debian/Ubuntu: `sudo apt install sqlite3`; Fedora: `sudo dnf install sqlite`; Arch: `sudo pacman -S sqlite`; macOS: `brew install sqlite`; Windows: `winget install SQLite.SQLite`.',
+    'Check it from a new terminal: `sqlite3 --version`. Then restart OpenCode, so it picks up the new PATH.'
+  ];
+  const steps = problem.kind === 'failed'
+    ? ['Close other programs that may lock the database, then try again.', `Check the file opens: \`sqlite3 -readonly "${problem.dbPath}" ".tables"\`.`]
+    : install;
+  return [...steps, 'Or skip the database: set `ZAI_API_KEY` (or `ZHIPU_API_KEY`) in the environment OpenCode starts from.'];
+}
+
+/** The report when opencode.db exists, could not be read, and no other source has a key. */
+function createStoreError(problem: StoreProblem): string {
+  return createMarkdownError(
+    'Credential Store Unreadable',
+    { Database: `\`${problem.dbPath}\`` },
+    `Your Z.AI keys are stored in OpenCode's database, but it could not be read. ${describeStoreProblem(problem)}`,
+    storeProblemSteps(problem)
+  );
+}
+
+/** The note under a report built from other sources while opencode.db could not be read. */
+function formatStoreNote(problem: StoreProblem): string {
+  return [
+    '##### ⚠️ Keys in opencode.db not read',
+    '',
+    `- ${describeStoreProblem(problem)} Keys stored with \`/connect\` are missing from this report.`,
+    ...storeProblemSteps(problem).map((step) => `- ${step}`)
+  ].join('\n');
+}
+
+/**
+ * Any failure as the Markdown block the report shows in place of a key's tables.
+ */
+function toMarkdownError(error: unknown): string {
+  if (error instanceof GlmReportError) {
+    return error.message;
+  }
+  return createMarkdownError('Error', {}, error instanceof Error ? error.message : String(error));
 }
 
 // ============================================================================
@@ -56,34 +113,59 @@ function createCredentialError(): string {
  * Query all usage statistics
  * @param credentials - API credentials
  * @param detailed - Include per-model usage breakdown
- * @returns Formatted output string
+ * @returns The key's quota and the Markdown that represents it
  */
-async function queryAllUsage(credentials: Credentials, detailed: boolean): Promise<string> {
+async function queryAllUsage(credentials: Credentials, detailed: boolean): Promise<KeyReport> {
   const endpoints = getEndpoints(credentials.platform);
   // One clock for the whole run, so the printed period, the query and the
   // countdowns cannot straddle an hour boundary.
   const now = new Date();
   const queryParams = getTimeWindowQueryParams(now);
-  const [quotaResult, modelResult, toolResult] = await Promise.allSettled([
+  // The Credits Pack is an add-on: it is asked for where its endpoint exists, and its
+  // failure is one row of the report, never the report.
+  const [quotaResult, modelResult, toolResult, packResult] = await Promise.allSettled([
     queryEndpoint(endpoints, credentials.token, 'quotaLimit'),
     queryEndpoint(endpoints, credentials.token, 'modelUsage', queryParams),
-    queryEndpoint(endpoints, credentials.token, 'toolUsage', queryParams)
+    queryEndpoint(endpoints, credentials.token, 'toolUsage', queryParams),
+    endpoints.creditsPack
+      ? queryEndpoint(endpoints, credentials.token, 'creditsPack').then((response) => parseCreditsPack(response.data))
+      : Promise.resolve<CreditsPack | null>(null)
   ]);
   // Without the quota response there is no report worth showing (and a bad
-  // key fails all three calls the same way): surface that error instead of
-  // an empty report.
+  // key fails all the calls the same way): that key's part is the error,
+  // which leaves the other keys, if any, untouched.
   if (quotaResult.status === 'rejected') {
-    throw quotaResult.reason;
+    return {
+      credentials,
+      quota: null,
+      error: { kind: errorKind(quotaResult.reason), title: summarizeError(quotaResult.reason) },
+      report: toMarkdownError(quotaResult.reason)
+    };
   }
-  return formatReport({
+  const quota = parseQuota(quotaResult.value.data);
+  return {
     credentials,
-    window: getTimeWindow(now),
-    now: now.getTime(),
-    quota: parseQuota(quotaResult.value.data),
-    modelUsage: toSection(modelResult),
-    toolUsage: toSection(toolResult),
-    detailed
-  });
+    quota,
+    error: null,
+    report: formatReport({
+      credentials,
+      window: getTimeWindow(now),
+      now: now.getTime(),
+      quota,
+      modelUsage: toSection(modelResult),
+      toolUsage: toSection(toolResult),
+      detailed,
+      creditsPack: toCreditsPackSection(endpoints, packResult)
+    })
+  };
+}
+
+function toCreditsPackSection(
+  endpoints: ReturnType<typeof getEndpoints>,
+  result: PromiseSettledResult<CreditsPack | null>
+): CreditsPackSection | undefined {
+  if (!endpoints.creditsPack) return undefined;
+  return result.status === 'rejected' ? { failed: summarizeError(result.reason) } : { data: result.value };
 }
 
 function toSection(result: PromiseSettledResult<ApiResponse>): UsageSection {
@@ -102,17 +184,21 @@ function toSection(result: PromiseSettledResult<ApiResponse>): UsageSection {
 export async function executeGlmQuota(input?: { detailed?: boolean }): Promise<string> {
   const detailed = input?.detailed === true;
   try {
-    const credentials = await getCredentials();
-    if (!credentials) {
-      return createCredentialError();
+    const { keys: credentials, problem } = await readCredentials();
+    if (credentials.length === 0) {
+      return problem ? createStoreError(problem) : createCredentialError();
     }
-    return await queryAllUsage(credentials, detailed);
+    // The keys of the other sources still get their report; the store's are named as missing below it.
+    const storeNote = problem ? [formatStoreNote(problem)] : [];
+    return [await formatUsage(credentials, detailed), ...storeNote].join('\n\n');
   } catch (error) {
-    if (error instanceof GlmReportError) {
-      return error.message;
-    }
-    return createMarkdownError('Error', {}, error instanceof Error ? error.message : String(error));
+    return toMarkdownError(error);
   }
+}
+
+/** The report of the keys found. */
+async function formatUsage(credentials: Credentials[], detailed: boolean): Promise<string> {
+  return formatKeysReport(await Promise.all(credentials.map((key) => queryAllUsage(key, detailed))));
 }
 
 // ============================================================================
