@@ -30,8 +30,8 @@ import { createMarkdownError, errorKind, GlmReportError, summarizeError } from '
 import { parseCreditsPack, parseQuota } from './quota.js';
 import type { CreditsPack } from './quota.js';
 import type { Quota } from './quota.js';
-import { formatKeySummary, formatRejectedKeys, formatReport } from './report/format.js';
-import type { CreditsPackSection, KeySummary, UsageSection } from './report/format.js';
+import { formatKeysReport, formatReport } from './report/format.js';
+import type { CreditsPackSection, KeyReport, UsageSection } from './report/format.js';
 import type { Credentials, StoreProblem } from './utils/credentials.js';
 import { readCredentials } from './utils/credentials.js';
 
@@ -109,20 +109,13 @@ function toMarkdownError(error: unknown): string {
 // MAIN QUERY FUNCTION
 // ============================================================================
 
-/** One key's share of the report: what was read from the API, and the Markdown that stands for the key. */
-interface KeyUsage extends KeySummary {
-  credentials: Credentials;
-  /** The key's report, or the error block that replaces it. */
-  report: string;
-}
-
 /**
  * Query all usage statistics
  * @param credentials - API credentials
  * @param detailed - Include per-model usage breakdown
  * @returns The key's quota and the Markdown that represents it
  */
-async function queryAllUsage(credentials: Credentials, detailed: boolean): Promise<KeyUsage> {
+async function queryAllUsage(credentials: Credentials, detailed: boolean): Promise<KeyReport> {
   const endpoints = getEndpoints(credentials.platform);
   // One clock for the whole run, so the printed period, the query and the
   // countdowns cannot straddle an hour boundary.
@@ -167,11 +160,6 @@ async function queryAllUsage(credentials: Credentials, detailed: boolean): Promi
   };
 }
 
-/** The name of a key above its part of a multi-key report. */
-function keyHeading(credentials: Credentials): string {
-  return `#### 🔑 ${credentials.label} (${credentials.source})`;
-}
-
 function toCreditsPackSection(
   endpoints: ReturnType<typeof getEndpoints>,
   result: PromiseSettledResult<CreditsPack | null>
@@ -210,24 +198,7 @@ export async function executeGlmQuota(input?: { detailed?: boolean }): Promise<s
 
 /** The report of the keys found. */
 async function formatUsage(credentials: Credentials[], detailed: boolean): Promise<string> {
-  const usage = await Promise.all(credentials.map((key) => queryAllUsage(key, detailed)));
-  // One key: its report. Several: the report is about the keys the API
-  // accepts, a summary row and a part per key; the others are named in
-  // one note, so that a rejected or expired key neither hides the others
-  // nor takes room. When the API accepts none of them, the errors are
-  // the report: one part per key, each under its name.
-  const accepted = usage.filter((key) => key.quota !== null);
-  const rejected = usage.filter((key) => key.quota === null);
-  const note = rejected.length > 0 ? [formatRejectedKeys(rejected)] : [];
-  if (usage.length === 1) return usage[0].report;
-  if (accepted.length === 1) return [accepted[0].report, ...note].join('\n\n');
-  const listed = accepted.length > 0 ? accepted : usage;
-  // The note names the keys the report is not about; with no accepted key the error parts already do.
-  return [
-    formatKeySummary(listed),
-    ...listed.map((key) => `${keyHeading(key.credentials)}\n\n${key.report}`),
-    ...(accepted.length > 0 ? note : [])
-  ].join('\n\n');
+  return formatKeysReport(await Promise.all(credentials.map((key) => queryAllUsage(key, detailed))));
 }
 
 // ============================================================================

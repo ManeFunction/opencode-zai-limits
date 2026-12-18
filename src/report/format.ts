@@ -45,6 +45,12 @@ export interface KeySummary {
   error: { kind: ErrorKind; title: string } | null;
 }
 
+/** One key's share of a report: what was read from the API, and the Markdown that stands for the key. */
+export interface KeyReport extends KeySummary {
+  /** The key's report, or the error block that replaces it. */
+  report: string;
+}
+
 export interface ReportInput {
   credentials: ReportCredentials;
   /** The 24h window the usage endpoints were queried for. */
@@ -211,7 +217,7 @@ function formatSection(section: UsageSection, render: (data: Record<string, unkn
  * table (no source, no plan level: each key's part names both), because the
  * /zai-limits dialog clips wide tables.
  */
-export function formatKeySummary(keys: KeySummary[]): string {
+function formatKeySummary(keys: KeySummary[]): string {
   const rows = keys.map(({ credentials, quota, error }) => [
     `${ROW_BULLET} ${credentials.label}`,
     quota ? 'OK' : (error?.title ?? 'Unavailable'),
@@ -229,7 +235,7 @@ export function formatKeySummary(keys: KeySummary[]): string {
  * The keys the API did not accept, in one short block: the report is
  * about the keys that work, and these only need to be named.
  */
-export function formatRejectedKeys(keys: KeySummary[]): string {
+function formatRejectedKeys(keys: KeySummary[]): string {
   const lines = keys.map(({ credentials, error }) => {
     const reason = error?.title ?? 'Unavailable';
     // Only a rejected key is fixed in OpenCode; a rate limit or a timeout is not.
@@ -284,4 +290,27 @@ export function formatReport(input: ReportInput): string {
     `${SECTION_HEADERS.MODEL_USAGE}\n\n${formatSection(input.modelUsage, (data) => formatModelUsageTable(data, detailed))}`,
     `${SECTION_HEADERS.TOOL_USAGE}\n\n${formatSection(input.toolUsage, formatToolUsageTable)}`
   ].join('\n\n');
+}
+
+/** The name of a key above its part of a multi-key report. */
+function keyHeading(credentials: ReportCredentials): string {
+  return `#### 🔑 ${credentials.label} (${credentials.source})`;
+}
+
+/**
+ * The report of every key found. The report is about the keys the API
+ * accepts; the others are named in one note, so that a rejected or expired
+ * key neither hides the others nor takes room. When it accepts none, the
+ * errors are the report. One key shown: its report alone; several: a summary
+ * row each, then a part each under its name.
+ */
+export function formatKeysReport(keys: KeyReport[]): string {
+  const accepted = keys.filter((key) => key.quota !== null);
+  const shown = accepted.length > 0 ? accepted : keys;
+  const hidden = accepted.length > 0 ? keys.filter((key) => key.quota === null) : [];
+  const body =
+    shown.length === 1
+      ? [shown[0].report]
+      : [formatKeySummary(shown), ...shown.map((key) => `${keyHeading(key.credentials)}\n\n${key.report}`)];
+  return [...body, ...(hidden.length > 0 ? [formatRejectedKeys(hidden)] : [])].join('\n\n');
 }
