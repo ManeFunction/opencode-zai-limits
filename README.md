@@ -202,8 +202,8 @@ every window and in its main process. A window can neither read the credential s
 the plugin's code in the main process reads the keys and calls the monitoring API with the same `executeGlmQuota`
 as the tool, and the window asks it for the report over an Ipc. The meter is kept by the main process too, once for
 all windows: every 2 minutes, once a window shows it, it asks for the quota and the Credits Pack of the key in use
-(two requests) and pushes the line to every window as the Ipc's state; opening the report refreshes it as well. The bundle is built with Vite and the preset from `@opencode/plugin/gui/vite` into one
-CommonJS file; the app supplies `solid-js`, `effect` and `@opencode/plugin/gui` at runtime. The API is experimental
+(two requests) and pushes the line to every window as the Ipc's state; opening the report refreshes it as well. The bundle is built with Vite into one
+CommonJS file (`vite.config.ts`, the SDK's `gui()` preset written out); the app supplies `solid-js`, `effect` and `@opencode/plugin/gui` at runtime. The API is experimental
 and may change between releases.
 
 ## Development
@@ -219,10 +219,12 @@ npm run clean
 There is no test suite yet; `npm run check` is the check. A local plugin folder needs `npm run build` first:
 `./tui` points at `dist/tui.js` and `./gui-experimental` at `dist/gui-experimental.cjs`.
 
-The desktop part is why `vite`, `vite-plugin-solid`, `solid-js` and `@opencode/plugin` are development
-dependencies: the bundle needs the preset and the types, the app supplies the modules at runtime, and the
-published package ships only `dist/`. Their trees bring advisories into the development install (16 on
-2026-12-14); none of it is published.
+The desktop part is why `vite`, `vite-plugin-solid`, `solid-js` and `effect` (pinned to the version OpenCode
+Desktop ships) are development dependencies: the bundle needs Vite and Solid's compiler, the types need Solid and
+Effect, the app supplies the modules at runtime, and the published package ships only `dist/`. The OpenCode SDK
+(`@opencode/plugin`) is not installed: its dependency tree brought 16 audit advisories for a few types, so the slice
+of `@opencode/plugin/gui` the desktop part uses is declared in `types/opencode-plugin-gui.d.ts`, and its Vite preset
+is written out in `vite.config.ts`. `npm audit` reports 0.
 
 | Path | What it is |
 |---|---|
@@ -232,13 +234,13 @@ published package ships only `dist/`. Their trees bring advisories into the deve
 | `src/tui.tsx` | TUI part: the footer meter and the `/zai-limits` dialog (Solid JSX, compiled to `dist/tui.js`) |
 | `src/tui-support.ts` | the one module `tui.tsx` imports from `dist/` |
 | `src/gui.tsx` | desktop part: the meter and the `/zai-limits` dialog in OpenCode Desktop (Solid JSX, bundled to `dist/gui-experimental.cjs`) |
-| `vite.config.ts` | the Vite preset from `@opencode/plugin/gui/vite`, which builds that bundle |
+| `vite.config.ts` | the Vite build of that bundle (the SDK's `gui()` preset, written out) |
 | `scripts/build-tui.mjs` | compiles `src/tui.tsx` to `dist/tui.js` with Babel (`babel-preset-solid`) |
 | `scripts/check-tui.mjs` | static check of `dist/tui.js`: imports resolve, only host modules and helpers |
 | `src/api/` | HTTPS client, endpoints, platform detection |
 | `src/utils/` | credentials, auth paths, durations, formatting, time windows |
 | `types/`, `tsconfig.tui.json` | type-checking setup for `tui.tsx` (no runtime role) |
-| `tsconfig.gui.json` | type-checking setup for `gui.tsx`, against the real packages (no runtime role) |
+| `types/opencode-plugin-gui.d.ts`, `tsconfig.gui.json` | type-checking setup for `gui.tsx`: the SDK slice it uses, copied from SDK 2.5.1 (no runtime role) |
 
 Releases are cut from a `vX.Y.Z` tag: the release workflow checks that the tag matches `package.json`, builds and
 type-checks, smoke-tests the packed tarball, publishes it to npm with trusted publishing (with a provenance statement,

@@ -23,7 +23,8 @@
  * disagree; opening or refreshing the report refreshes the meter as well.
  *
  * Built by `vite build` into one CommonJS file (vite.config.ts), as OpenCode
- * Desktop requires. The app supplies `solid-js`, `effect` and
+ * Desktop requires. Its types for `@opencode/plugin/gui` are a local copy of
+ * the slice used here (types/opencode-plugin-gui.d.ts), not the SDK package. The app supplies `solid-js`, `effect` and
  * `@opencode/plugin/gui` at runtime; nothing of that is bundled.
  */
 import { Schema } from 'effect'

@@ -25,8 +25,10 @@ for commit messages.
   the bottom of every window and `/zai-limits` in the composer's `/` menu and in the command palette, opening the report in
   a dialog drawn like the terminal one, with real tables: both read the Markdown with one parser, `src/report/markdown.ts`.
   The window gets the report from the plugin's `main`, which runs the same `executeGlmQuota` as the tool, over an
-  Ipc. Built with Vite into one CommonJS file; `vite`, `vite-plugin-solid`, `solid-js` and `@opencode/plugin` are
-  development dependencies for that, and the published package ships only `dist/`.
+  Ipc. Built with Vite into one CommonJS file; `vite`, `vite-plugin-solid`, `solid-js` and `effect` are
+  development dependencies for that, and the published package ships only `dist/`. The OpenCode SDK is not one of
+  them: the slice of its GUI API in use is declared in `types/`, its Vite preset written out in `vite.config.ts`, so
+  `npm audit` stays at 0.
   The main process keeps the meter once for all windows: every 2 minutes it asks for the quota and the Credits Pack of
   the key in use (two requests, not the full report of every key) and pushes the line to the windows over the Ipc.
   The colour of the meter follows the window with the least left: the week counts once it is nearly used up (yellow at

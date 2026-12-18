@@ -1,7 +1,8 @@
 {
   // Type-checks the desktop part (src/gui.tsx) without emitting anything: it is
-  // bundled by `vite build` (npm run build). The real packages are installed as
-  // development dependencies for their types; the app provides them at runtime.
+  // bundled by `vite build` (npm run build). solid-js and effect are installed as
+  // development dependencies for their types; @opencode/plugin/gui is declared in
+  // types/opencode-plugin-gui.d.ts. The app provides all three at runtime.
   "compilerOptions": {
     "target": "ES2022",
     "module": "NodeNext",
@@ -14,5 +15,5 @@
     "skipLibCheck": true,
     "forceConsistentCasingInFileNames": true
   },
-  "include": ["src/gui.tsx", "vite.config.ts"]
+  "include": ["src/gui.tsx", "vite.config.ts", "types/opencode-plugin-gui.d.ts"]
 }
