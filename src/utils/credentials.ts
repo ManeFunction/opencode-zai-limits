@@ -2,17 +2,17 @@
  * Credential discovery module
  * Finds the Z.ai / Zhipu API keys for the GLM Coding Plan.
  *
- * Priority order (first match wins):
+ * Sources, in this order:
  *   1. OpenCode v2 credential store (SQLite `opencode.db`, opened read-only
  *      with Bun's built-in `bun:sqlite`, Node's built-in `node:sqlite`, or
  *      the `sqlite3` CLI — no dependencies either way).
  *   2. OpenCode v1 `auth.json` (XDG path; legacy LOCALAPPDATA on Windows).
  *   3. Environment variables (development/testing).
  *
- * `listCredentials()` returns every distinct key from all three sources in
- * that order; `getCredentials()` is the first of them. `readCredentials()`
- * also says why `opencode.db` could not be read, when it exists and none of
- * the three readers could open it.
+ * `readCredentials()` returns every distinct key from all three, in that
+ * order (the first is the key OpenCode is using), and says why `opencode.db`
+ * could not be read, when it exists and none of the three readers could
+ * open it.
  */
 
 import { execFile } from 'node:child_process';
@@ -324,20 +324,4 @@ export async function readCredentials(): Promise<StoreRead> {
     keys: keys.filter((key, index) => keys.findIndex((other) => other.token === key.token) === index),
     problem: store.problem
   };
-}
-
-/**
- * List credentials: the keys of {@link readCredentials}.
- * @returns Credentials, or [] if not found anywhere
- */
-export async function listCredentials(): Promise<Credentials[]> {
-  return (await readCredentials()).keys;
-}
-
-/**
- * Get the key OpenCode is using: the first of {@link listCredentials}.
- * @returns Credentials or null if not found anywhere
- */
-export async function getCredentials(): Promise<Credentials | null> {
-  return (await listCredentials())[0] ?? null;
 }
