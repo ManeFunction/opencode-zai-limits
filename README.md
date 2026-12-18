@@ -37,9 +37,9 @@ command talk to a plain monitoring endpoint, so they never burn the credits they
   The colour of the meter follows the window with the least left: the 5-hour credits as in the terminal (green above
   50 %, yellow above 20 %), and the week once it is nearly used up (yellow at 20 % left, red at 5 %). Right after
   a reset the 5-hour window reads `5h : 0%`, until something is used in it.
-- **Credits Pack** (where the account has one): the credits left of the packs bought on top of the plan, and when
-  the share of it that is used, and when the pack in use expires (Z.ai writes its times in UTC+8; the report shows
-  them in yours). With several packs the row shows their total and the earliest expiry, that of the pack in
+- **Credits Pack** (where the account has one): the credits left of the packs bought on top of the plan, the share
+  of them that is used, and when the pack in use expires (Z.ai writes its times in UTC+8; the report shows them in
+  yours). With several packs the row shows their total and the earliest expiry, that of the pack in
   use. One more request, to an endpoint that answers to the API key.
 - **Credit-native**: speaks the CREDIT_LIMIT format (5h and weekly windows), not the legacy token quotas; no fake
   fallback numbers.
@@ -47,7 +47,7 @@ command talk to a plain monitoring endpoint, so they never burn the credits they
   precompiled to plain JavaScript (`dist/tui.js`, compiled from `src/tui.tsx` by `npm run build` with Solid's
   Babel preset). Babel is a build-time dev dependency only; the published package ships no third-party code.
 - **Reads your existing login**: takes the API key from OpenCode v2's credential store (`opencode.db`, opened
-  read-only with Bun's built-in SQLite inside OpenCode), with `auth.json` and `ZAI_API_KEY` / `ZHIPU_API_KEY` as fallbacks. Works with
+  read-only with the SQLite built into Bun or Node, or the `sqlite3` CLI), with `auth.json` and `ZAI_API_KEY` / `ZHIPU_API_KEY` as fallbacks. Works with
   both the Global (`api.z.ai`) and China (`open.bigmodel.cn`) platforms.
 - **Several keys**: when more than one Z.AI/Zhipu key is stored (a work and a personal plan, an old key next to the
   current one), `/zai-limits` and the `opencode-zai-limits` tool report every key: a summary table on top, then one
