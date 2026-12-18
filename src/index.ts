@@ -32,8 +32,8 @@ import type { CreditsPack } from './quota.js';
 import type { Quota } from './quota.js';
 import { formatKeySummary, formatRejectedKeys, formatReport } from './report/format.js';
 import type { CreditsPackSection, KeySummary, UsageSection } from './report/format.js';
-import type { Credentials } from './utils/credentials.js';
-import { listCredentials } from './utils/credentials.js';
+import type { Credentials, StoreProblem } from './utils/credentials.js';
+import { readCredentials } from './utils/credentials.js';
 
 // ============================================================================
 // CREDENTIAL ERROR
@@ -47,9 +47,52 @@ function createCredentialError(): string {
   return createMarkdownError('Credentials Not Found', {}, 'Please authenticate first.', [
     'Run `/connect` command in OpenCode TUI.',
     'Select "Z.AI Coding Plan", "Z.AI", or "Zhipu".',
-    'OpenCode v2 keeps keys in `~/.local/share/opencode/opencode.db` (table `credential`) — check there is an active Z.AI row and that the `sqlite3` CLI is available.',
+    'OpenCode v2 keeps keys in `~/.local/share/opencode/opencode.db` (table `credential`) — check there is an active Z.AI row.',
     'For development/testing, set `ZAI_API_KEY` or `ZHIPU_API_KEY`.'
   ]);
+}
+
+/** What is missing to read `opencode.db`, in one sentence. */
+function describeStoreProblem(problem: StoreProblem): string {
+  if (problem.kind === 'no-cli') {
+    return 'This process has no built-in SQLite driver (Bun, or Node 22.13+), and the `sqlite3` command-line tool is not installed or not on PATH.';
+  }
+  if (problem.kind === 'old-cli') {
+    return 'The installed `sqlite3` command-line tool is older than 3.33, which added the `-json` output this plugin reads.';
+  }
+  return `\`sqlite3\` could not read it${problem.detail ? `: ${problem.detail}` : ''}.`;
+}
+
+/** How to fix it, as steps. */
+function storeProblemSteps(problem: StoreProblem): string[] {
+  const install = [
+    'Install `sqlite3` 3.33 or newer — Debian/Ubuntu: `sudo apt install sqlite3`; Fedora: `sudo dnf install sqlite`; Arch: `sudo pacman -S sqlite`; macOS: `brew install sqlite`; Windows: `winget install SQLite.SQLite`.',
+    'Check it from a new terminal: `sqlite3 --version`. Then restart OpenCode, so it picks up the new PATH.'
+  ];
+  const steps = problem.kind === 'failed'
+    ? ['Close other programs that may lock the database, then try again.', `Check the file opens: \`sqlite3 -readonly "${problem.dbPath}" ".tables"\`.`]
+    : install;
+  return [...steps, 'Or skip the database: set `ZAI_API_KEY` (or `ZHIPU_API_KEY`) in the environment OpenCode starts from.'];
+}
+
+/** The report when opencode.db exists, could not be read, and no other source has a key. */
+function createStoreError(problem: StoreProblem): string {
+  return createMarkdownError(
+    'Credential Store Unreadable',
+    { Database: `\`${problem.dbPath}\`` },
+    `Your Z.AI keys are stored in OpenCode's database, but it could not be read. ${describeStoreProblem(problem)}`,
+    storeProblemSteps(problem)
+  );
+}
+
+/** The note under a report built from other sources while opencode.db could not be read. */
+function formatStoreNote(problem: StoreProblem): string {
+  return [
+    '##### ⚠️ Keys in opencode.db not read',
+    '',
+    `- ${describeStoreProblem(problem)} Keys stored with \`/connect\` are missing from this report.`,
+    ...storeProblemSteps(problem).map((step) => `- ${step}`)
+  ].join('\n');
 }
 
 /**
@@ -153,31 +196,38 @@ function toSection(result: PromiseSettledResult<ApiResponse>): UsageSection {
 export async function executeGlmQuota(input?: { detailed?: boolean }): Promise<string> {
   const detailed = input?.detailed === true;
   try {
-    const credentials = await listCredentials();
+    const { keys: credentials, problem } = await readCredentials();
     if (credentials.length === 0) {
-      return createCredentialError();
+      return problem ? createStoreError(problem) : createCredentialError();
     }
-    const usage = await Promise.all(credentials.map((key) => queryAllUsage(key, detailed)));
-    // One key: its report. Several: the report is about the keys the API
-    // accepts, a summary row and a part per key; the others are named in
-    // one note, so that a rejected or expired key neither hides the others
-    // nor takes room. When the API accepts none of them, the errors are
-    // the report: one part per key, each under its name.
-    const accepted = usage.filter((key) => key.quota !== null);
-    const rejected = usage.filter((key) => key.quota === null);
-    const note = rejected.length > 0 ? [formatRejectedKeys(rejected)] : [];
-    if (usage.length === 1) return usage[0].report;
-    if (accepted.length === 1) return [accepted[0].report, ...note].join('\n\n');
-    const listed = accepted.length > 0 ? accepted : usage;
-    // The note names the keys the report is not about; with no accepted key the error parts already do.
-    return [
-      formatKeySummary(listed),
-      ...listed.map((key) => `${keyHeading(key.credentials)}\n\n${key.report}`),
-      ...(accepted.length > 0 ? note : [])
-    ].join('\n\n');
+    // The keys of the other sources still get their report; the store's are named as missing below it.
+    const storeNote = problem ? [formatStoreNote(problem)] : [];
+    return [await formatUsage(credentials, detailed), ...storeNote].join('\n\n');
   } catch (error) {
     return toMarkdownError(error);
   }
+}
+
+/** The report of the keys found. */
+async function formatUsage(credentials: Credentials[], detailed: boolean): Promise<string> {
+  const usage = await Promise.all(credentials.map((key) => queryAllUsage(key, detailed)));
+  // One key: its report. Several: the report is about the keys the API
+  // accepts, a summary row and a part per key; the others are named in
+  // one note, so that a rejected or expired key neither hides the others
+  // nor takes room. When the API accepts none of them, the errors are
+  // the report: one part per key, each under its name.
+  const accepted = usage.filter((key) => key.quota !== null);
+  const rejected = usage.filter((key) => key.quota === null);
+  const note = rejected.length > 0 ? [formatRejectedKeys(rejected)] : [];
+  if (usage.length === 1) return usage[0].report;
+  if (accepted.length === 1) return [accepted[0].report, ...note].join('\n\n');
+  const listed = accepted.length > 0 ? accepted : usage;
+  // The note names the keys the report is not about; with no accepted key the error parts already do.
+  return [
+    formatKeySummary(listed),
+    ...listed.map((key) => `${keyHeading(key.credentials)}\n\n${key.report}`),
+    ...(accepted.length > 0 ? note : [])
+  ].join('\n\n');
 }
 
 // ============================================================================

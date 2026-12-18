@@ -34,6 +34,10 @@ for commit messages.
 - A key the API rejects inside an HTTP 200 envelope (`code: 1000`, `msg: "身份验证失败。"`, authentication failed) is reported as
   `Authentication Failed` with the `/connect` steps. It used to read as `Server Error` with "Try again later", and the
   Chinese message was printed as it was.
+- When `opencode.db` exists but cannot be read (no SQLite driver and no `sqlite3` CLI, a CLI older than 3.33, or a
+  locked database), the report names what is missing and how to fix it, instead of reporting no keys. Keys from
+  `auth.json` or the environment still get their report, with that note below it. Outside Bun the store is now also
+  read with Node's built-in `node:sqlite` (Node 22.13+), so OpenCode Desktop needs no `sqlite3` CLI there.
 - Every part of a report with several keys is headed by the name of its key. Keys the API does not accept are left out of the
   report and named in one note, so that it is about the keys that work.
 

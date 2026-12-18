@@ -173,9 +173,10 @@ OpenCode Desktop), and one plugin entry loads all of them.
 
 The server part registers the `opencode-zai-limits` tool for agents. Its credential module lists your GLM Coding Plan
 keys (the `zai` / `zhipu` entries only; it never touches credentials of other providers) in OpenCode's SQLite store,
-opened read-only with `bun:sqlite`, the SQLite driver built into the Bun runtime OpenCode runs plugins in. If the code
-ever runs outside Bun, it falls back to the `sqlite3` CLI (3.33+, `--readonly`, 5-second timeout), then to the v1
-`auth.json` and environment variables. Every distinct key found goes into the report (with a summary table when there
+opened read-only with `bun:sqlite`, the SQLite driver built into the Bun runtime OpenCode runs plugins in. Outside Bun
+(the main process of OpenCode Desktop) it uses Node's built-in `node:sqlite` (Node 22.13+), then the `sqlite3` CLI
+(3.33+, `--readonly`, 5-second timeout); when none of them can open the store, the report says what is missing and how
+to fix it instead of showing no keys. Then come the v1 `auth.json` and environment variables. Every distinct key found goes into the report (with a summary table when there
 are several); the meter reads the first one, the key OpenCode is using. Requests go to `https://api.z.ai` or `https://open.bigmodel.cn` over HTTPS with the key in the
 `Authorization` header. The quota response is parsed once into a typed snapshot (`src/quota.ts`) that both the report
 and the meter read. When a request fails, the report shows the error (the key scrubbed from it) instead of empty
