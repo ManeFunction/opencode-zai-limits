@@ -45,6 +45,7 @@ for commit messages.
   locked database), the report names what is missing and how to fix it, instead of reporting no keys. Keys from
   `auth.json` or the environment still get their report, with that note below it. Outside Bun the store is now also
   read with Node's built-in `node:sqlite` (Node 22.13+), so OpenCode Desktop needs no `sqlite3` CLI there.
+- The Credits Pack row no longer reads `Credits Pack)` when the API leaves out the number of packs.
 - Every part of a report with several keys is headed by the name of its key. Keys the API does not accept are left out of the
   report and named in one note, so that it is about the keys that work.
 

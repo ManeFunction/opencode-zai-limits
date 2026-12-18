@@ -262,11 +262,15 @@ function formatCreditsPack(section: CreditsPackSection): string {
   const fromAmounts =
     pack.balance !== null && pack.magnitude ? 100 * (1 - pack.balance / pack.magnitude) : null;
   const used = pack.remainingPercent !== null ? 100 - pack.remainingPercent : fromAmounts;
-  const packs = pack.packs === null ? '' : ` (${formatNumber(pack.packs)} pack${pack.packs === 1 ? '' : 's'}`;
-  const unused = pack.unusedPacks ? `, ${formatNumber(pack.unusedPacks)} unused` : '';
+  // `(2 packs, 1 unused)`; only the counts the API sent, and no brackets without any.
+  const counts = [
+    ...(pack.packs === null ? [] : [`${formatNumber(pack.packs)} pack${pack.packs === 1 ? '' : 's'}`]),
+    ...(pack.unusedPacks ? [`${formatNumber(pack.unusedPacks)} unused`] : [])
+  ];
+  const suffix = counts.length > 0 ? ` (${counts.join(', ')})` : '';
   return `${SECTION_HEADERS.CREDITS_PACK}\n\n${formatMarkdownTable(columns, separator, [
     [
-      `${ROW_BULLET} Credits Pack${packs}${unused})`,
+      `${ROW_BULLET} Credits Pack${suffix}`,
       `**${left}${of}**`,
       used === null ? '—' : `${used.toFixed(1)}%`,
       (pack.expiresAt && localTime(pack.expiresAt)) ?? '—'
